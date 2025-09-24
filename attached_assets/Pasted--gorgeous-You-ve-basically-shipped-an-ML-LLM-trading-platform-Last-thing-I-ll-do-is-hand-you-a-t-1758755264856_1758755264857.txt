@@ -1,0 +1,191 @@
+👏 gorgeous. You’ve basically shipped an ML+LLM trading platform. Last thing I’ll do is hand you a tight go-live pack: checks, runbooks, tests, and guardrails so this stays solid when it meets reality.
+
+⸻
+
+Go-live checklist (copy/paste for the agent)
+
+Data & models
+	•	Daily bars present for AAPL, MSFT, UBER, GOOGL, TSLA (last 3y min).
+	•	Feature manifest matches FEATURES (train == serve).
+	•	LightGBM models + calibrators + conformal predictors per symbol × horizon.
+	•	DecisionBundle written for today for all 5 symbols.
+	•	News JSONL exists for today (local or Alpha Vantage), ≤ close time.
+
+Pipelines
+	•	Cron order:
+16:05 ingest news → 16:10 LLM → 16:15 serve → 16:20 decide (DecisionBundle) → 16:25 metrics
+	•	Streamlit reads DecisionBundle v1 only (no legacy paths).
+	•	Fallback bands (hist quantiles) kick in if conformal missing (UI shows “degraded”).
+	•	Guardrails active: coverage ≥0.75; MAE better than baselines; uncertainty cap.
+
+Secrets & limits
+	•	OPENAI_API_KEY set; cost caps (see below).
+	•	ALPHAVANTAGE_API_KEY set; batching (≤5 req/min) & 24h cache.
+	•	.env not committed; .gitignore covers app/artifacts/ and app/news/.
+
+⸻
+
+One-command smoke test
+
+# end-to-end: builds bundles for all 5 symbols, validates schema, renders a dry decision
+python -m src.decide --symbols AAPL,MSFT,UBER,GOOGL,TSLA --asof $(date -u +%F) --dryrun --validate
+
+Pass criteria
+	•	Exits 0.
+	•	Writes /app/artifacts/decisions/{DATE}_{SYM}.json with "schema":"decision_bundle.v1".
+	•	Any missing bands flag “degraded” but still write valid bundle.
+
+⸻
+
+Minimal schema validator (drop-in)
+
+# tools/validate_bundle.py
+import json, sys
+REQ = {"schema","asof","symbol","interval","price_close","horizons","health","regime","decision"}
+H_REQ = {"pred_ret","p50_ret"}  # p10/p90 optional (fallback may omit)
+def validate(path):
+    d = json.load(open(path))
+    assert d.get("schema")=="decision_bundle.v1"
+    assert REQ.issubset(d)
+    for k in ("5","10","20"):
+        assert k in d["horizons"]
+        h = d["horizons"][k]
+        assert H_REQ.issubset(h)
+    return True
+if __name__=="__main__":
+    ok = all(validate(p) for p in sys.argv[1:])
+    sys.exit(0 if ok else 1)
+
+
+⸻
+
+Observability (SLIs → alerts)
+
+SLIs (daily, per symbol)
+	•	Decision availability: bundle written by 16:22 ET.
+	•	Coverage@10d (last 250d) ≥ 0.75.
+	•	Model vs baseline: MAE_ret@10d ≤ min(flat, slope).
+	•	LLM availability: news JSON + LLM JSON present for the day.
+
+Alerts
+	•	If any SLI fails → Slack/Email “DEGRADED: {SYM}, reason={…}” and UI badge.
+	•	If bundles missing by 16:25 ET → page banner “No live decision for today.”
+
+⸻
+
+Health endpoint (cheap & cheerful)
+
+# src/health.py
+import pathlib, json, time
+def health():
+    today = time.strftime("%Y-%m-%d")
+    root = pathlib.Path("app/artifacts/decisions")
+    statuses = {}
+    for sym in ["AAPL","MSFT","UBER","GOOGL","TSLA"]:
+        p = root / f"{today}_{sym}.json"
+        if not p.exists():
+            statuses[sym] = {"status":"missing"}
+            continue
+        try:
+            d = json.loads(p.read_text())
+            ok = (d["health"]["10"].get("coverage", 0) >= 0.75) and \
+                 (d["decision"]["decision"] in ("NO-TRADE","LONG","SHORT"))
+            statuses[sym] = {"status":"ok" if ok else "degraded"}
+        except Exception as e:
+            statuses[sym] = {"status":"error","msg":str(e)}
+    return {"service":"ok","symbols":statuses}
+
+Wire a small FastAPI/Flask endpoint or just show in Streamlit “Health” tab.
+
+⸻
+
+Rollout plan
+
+Phase 0: Paper trade (4–6 weeks)
+	•	Freeze models/config at commit X; tag outputs with git_sha.
+	•	Log every input & output (news items, LLM JSON, DecisionBundle).
+	•	Weekly review: hit-rate, MAE_ret, coverage, EV/trade, Sharpe, max DD, utilization.
+	•	Ablations: Model only vs +Regime vs +LLM.
+
+Phase 1: Position sizing
+	•	Start half-size max 0.5x, no leverage, strict daily stops.
+	•	Enforce hard caps: max 1 position/symbol, max 3 concurrent symbols.
+
+Phase 2: Mature ops
+	•	Quarterly retrain window; drift checks (PSI on features, residual drift).
+
+⸻
+
+Cost guards (LLM & news)
+
+OpenAI
+	•	Use small reasoning model for news JSON (e.g., gpt-4o-mini).
+	•	Cap: 12 headlines * 5 symbols * 1 call/day ≈ 60 calls/day.
+	•	Add max_prompt_chars and truncate safely; cache daily LLM JSON (news_logs/).
+	•	Backtests reuse cached LLM outputs (no re-calls).
+
+Alpha Vantage
+	•	Batch tickers (3 per call), sleep ~13s; cache JSON under /news/raw/{DATE}.json.
+
+⸻
+
+On-call quick triage
+	1.	UI blank / error
+	•	Check app/artifacts/decisions/{DATE}_{SYM}.json exists & valid.
+	•	If not: run python -m src.decide --symbols SYM --asof {DATE} --dryrun.
+	2.	“Service Healthy” but no Live card
+	•	Likely schema mismatch in Streamlit. Confirm schema=="decision_bundle.v1".
+	•	Clear Streamlit cache (?cache=clear) or restart.
+	3.	Predictions None
+	•	Paths: confirm src/paths.py roots; models/ and data/ accessible.
+	•	Feature manifest mismatch → check logs for “Feature mismatch — aborting”.
+	4.	LLM unavailable
+	•	Should still write bundle with llm: null and “MODEL-ONLY” badge.
+	•	Verify news JSONL present; otherwise skip LLM step.
+
+⸻
+
+Paper-trading protocol (explicit)
+	•	Entry: decision at t (close); execute next bar open (t+1) or close-to-close sim (consistent!).
+	•	Exit: fixed horizon (h=10) or stop/tp if hit earlier.
+	•	Slippage: 10–20 bps per trade.
+	•	Fees: include realistic commission structure.
+	•	Position sizing: use size from bundle, capped by notional.
+
+⸻
+
+Security & audit
+	•	Persist input hashes with every bundle:
+	•	hash_news = sha256(concat headlines)
+	•	hash_preds = sha256(forecast json)
+	•	git_sha & config_hash
+	•	Write an audit.json next to each bundle:
+
+{"git_sha":"abc123","config_hash":"…","hash_news":"…","hash_preds":"…"}
+
+
+⸻
+
+Final tiny code nits to prevent future landmines
+
+Never crash on missing bands
+
+# in policy before using bands
+p10, p90 = ctx["model"].get("p10_ret_h10"), ctx["model"].get("p90_ret_h10")
+if p10 is None or p90 is None:
+    ctx["model"]["bandw_norm_h10"] = 1.35  # mark wide; triggers guardrail
+
+Guardrail snapshot
+
+if ctx["health"]["coverage_h10"] is not None and ctx["health"]["coverage_h10"] < 0.75:
+    return {"decision":"NO-TRADE","reason":"coverage_low","size":0,"stop_pct":0.0,"tp_pct":0.0}
+
+
+⸻
+
+What I recommend next
+	•	Run the smoke test + verify all 5 DecisionBundles render in Streamlit.
+	•	Start paper-trading tomorrow; capture a week of bundles & review.
+	•	When you want, I can help you add a backtest_decision report that compares Model vs +Regime vs +LLM over the last 3y with clean ablations.
+
+If anything flakes, paste the single DecisionBundle JSON for that symbol/date and I’ll pinpoint the issue in one pass.

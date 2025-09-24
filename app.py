@@ -19,6 +19,7 @@ from typing import Dict, List, Optional
 from src.prediction_service import get_prediction_service
 from src.snapshot import MetricsTracker
 from src.paths import p_decisions
+from src.health import health as check_health
 import pathlib
 
 # Page config
@@ -302,7 +303,11 @@ def create_forecast_card(symbol: str, prediction_data: Dict) -> None:
         
         with baseline_cols[0]:
             flat_mae = baselines.get('mae_flat_h10', 0.0)
-            model_mae = (prediction_data.get('metrics', {}) if prediction_data else {}).get('mae_h10', 0.0)
+            # Ensure metrics_data is never None
+            metrics_data = {}
+            if prediction_data:
+                metrics_data = prediction_data.get('metrics') or {}
+            model_mae = metrics_data.get('mae_h10', 0.0)
             
             if model_mae > 0 and flat_mae > 0:
                 improvement = (flat_mae - model_mae) / flat_mae * 100
@@ -646,24 +651,56 @@ def main():
     with tab3:
         st.markdown("## 🏥 System Health")
         
-        # Health metrics
-        health = pred_service.health_check()
+        # Overall health metrics
+        health_data = check_health()
+        service_status = health_data.get("service", "unknown")
+        
+        # Status banner
+        if service_status == "healthy":
+            st.success("🟢 All systems operational")
+        elif service_status == "operational":
+            st.warning("🟡 Service operational with some issues")
+        else:
+            st.error("🔴 System degraded")
         
         col1, col2 = st.columns(2)
         
         with col1:
-            st.markdown("### Service Status")
-            st.json(health)
+            st.markdown("### Decision Bundle Status")
+            symbols_status = health_data.get("symbols", {})
+            
+            for symbol, status_info in symbols_status.items():
+                status = status_info.get("status", "unknown")
+                if status == "ok":
+                    st.success(f"✅ {symbol}: Healthy")
+                    if "coverage" in status_info:
+                        st.caption(f"Coverage: {status_info['coverage']:.1%}")
+                elif status == "degraded":
+                    st.warning(f"⚠️ {symbol}: {status_info.get('reason', 'Degraded')}")
+                elif status == "missing":
+                    st.error(f"❌ {symbol}: No decision bundle")
+                else:
+                    st.error(f"🚨 {symbol}: {status_info.get('msg', 'Error')}")
         
         with col2:
-            st.markdown("### Model Details")
+            st.markdown("### Prediction Service")
+            pred_health = pred_service.health_check()
             
+            if pred_health.get("status") == "healthy":
+                st.success("✅ Models loaded successfully")
+                st.write(f"Models: {pred_health.get('models_loaded', 0)}")
+            else:
+                st.error("❌ Service issues detected")
+            
+            st.markdown("### Available Symbols")
             for symbol in available_symbols:
                 models = pred_service.models.get(symbol, {})
                 if models:
-                    st.markdown(f"**{symbol}:**")
-                    st.write(f"- Horizons: {', '.join(models.get('horizons', []))}")
-                    st.write(f"- Model type: LightGBM + Scaler")
+                    st.write(f"**{symbol}:** LightGBM + Calibration")
+                    
+        # Raw health data (expandable)
+        with st.expander("🔍 Raw Health Data"):
+            st.json(health_data)
     
     # Auto-refresh functionality
     if auto_refresh:
