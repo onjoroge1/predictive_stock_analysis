@@ -201,6 +201,13 @@ def train_symbol_models(symbol: str, config: dict) -> bool:
             # Store the trained model
             model.models[h_str] = lgb_booster
             
+            # Calibrate probabilities using validation set (out-of-fold)
+            logger.info(f"Calibrating {symbol} {h_str} probabilities...")
+            model.calibrate_probabilities(
+                X_val_scaled_df, y_val[direction_col],
+                h_str, method='isotonic'
+            )
+            
             # Evaluate on test set (use scaled test data)
             X_test_scaled_df = pd.DataFrame(X_test_scaled, index=X_test.index, columns=X_test.columns)
             X_test_arr, y_test_arr = model.prepare_data(X_test_scaled_df, y_test[direction_col])
@@ -212,6 +219,11 @@ def train_symbol_models(symbol: str, config: dict) -> bool:
             os.makedirs("models/checkpoints", exist_ok=True)
             model_path = f"models/checkpoints/lgbm_{symbol}_{h_str}.txt"
             lgb_booster.save_model(model_path)
+            
+            # Save calibrator alongside model file for easy inference loading
+            calib_path = f"models/checkpoints/{symbol}_{h_str}_calibrator.pkl"
+            with open(calib_path, 'wb') as f:
+                pickle.dump(model.calibrators[h_str], f)
             
             logger.info(f"✅ {symbol} {h_str} - Accuracy: {test_acc:.4f} - Saved: {model_path}")
             
