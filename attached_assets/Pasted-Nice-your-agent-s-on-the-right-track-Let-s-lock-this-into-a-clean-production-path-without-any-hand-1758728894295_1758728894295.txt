@@ -1,0 +1,223 @@
+Nice—your agent’s on the right track. Let’s lock this into a clean, production path without any hand-wavy gaps. I’ll give you exact tasks, commands, file schemas, and code snippets the agent can drop in.
+
+Priority order (do this sequence)
+	1.	Train all 5 symbols (daily)
+	2.	Add isotonic probability calibration (per horizon, per symbol)
+	3.	Add split-conformal bands (per horizon, per symbol)
+	4.	Snapshot predictions and backfill realizeds (non-repainting)
+	5.	Baseline comparison + guardrails in UI
+	6.	Cron schedule after market close
+
+⸻
+
+1) Train all symbols (daily)
+
+Command (one shot):
+
+python -m src.backtest --symbols AAPL,MSFT,UBER,GOOGL,TSLA --interval 1day
+python -m src.train    --symbols AAPL,MSFT,UBER,GOOGL,TSLA --interval 1day
+
+Acceptance criteria
+	•	/models/checkpoints/ contains lgbm_{SYM}_h{5,10,20}.txt, tcn_{SYM}_h{5,10,20}.pt
+	•	/models/scalers/ has {SYM}_1day_scaler.pkl
+	•	/artifacts/manifest.json lists versions for all 5 symbols
+
+⸻
+
+2) Isotonic calibration (classification probs)
+
+Add to models_lgbm.py (or calibration.py)—calibrate per horizon with OOF predictions:
+
+# calibration.py
+from sklearn.isotonic import IsotonicRegression
+import joblib
+import numpy as np
+
+def fit_isotonic(y_true: np.ndarray, raw_probs: np.ndarray):
+    iso = IsotonicRegression(out_of_bounds="clip")
+    iso.fit(raw_probs, y_true.astype(float))
+    return iso
+
+def apply_isotonic(iso, raw_probs: np.ndarray):
+    return iso.predict(raw_probs)
+
+def save_iso(iso, path: str):
+    joblib.dump(iso, path)
+
+def load_iso(path: str):
+    return joblib.load(path)
+
+Where used
+	•	During walk-forward folds, generate OOF raw_probs → fit isotonic → persist:
+models/checkpoints/iso_{SYM}_h{H}.joblib
+	•	In serve.py, always apply_isotonic before emitting p_up_h*.
+
+Dashboard: Health tab
+	•	Plot reliability (predicted vs. empirical) and Brier score per horizon.
+
+⸻
+
+3) Split-conformal prediction bands (regression)
+
+Keep it dead simple and robust:
+
+# conformal.py
+import numpy as np
+from typing import Dict
+
+def split_conformal_fit(y_true: np.ndarray, y_pred: np.ndarray) -> Dict[str, float]:
+    # Nonconformity scores = |residuals|
+    scores = np.abs(y_true - y_pred)
+    return {"scores": scores}
+
+def split_conformal_predict(y_pred: np.ndarray, scores: np.ndarray, alpha: float):
+    # For a central (p10,p90) band, use quantile of scores at (1 - alpha)
+    q = np.quantile(scores, 1 - alpha)
+    lo = y_pred - q
+    hi = y_pred + q
+    return lo, hi
+
+Notes
+	•	Fit per symbol/horizon on a rolling window (e.g., last 750 train points).
+	•	For multi-step paths, you can:
+	•	(simple) use the same score set for all steps, or
+	•	(better) keep scores per step k (more code, more precise).
+	•	Emit p10/p50/p90 per horizon; p50=y_pred.
+
+Dashboard: Health tab
+	•	Show coverage of p10–p90 over the last 250 trading days; target ≈ 80%.
+
+⸻
+
+4) Snapshot predictions & backfill realized (no repaint)
+
+At each close (after model inference in serve.py), append to:
+
+/artifacts/preds_log_{SYM}_1day.csv
+
+timestamp,close,pred_h5,pred_h10,pred_h20,p10_h5,p50_h5,p90_h5,p10_h10,p50_h10,p90_h10,p10_h20,p50_h20,p90_h20,p_up_h5,p_up_h10,p_up_h20,bandw_norm_h10,regime
+
+Backfill realized once t+h exists:
+src/fill_realized.py computes:
+
+...,realized_h5,realized_h10,realized_h20,err_h5,err_h10,err_h20,hit_h5,hit_h10,hit_h20,inband_h5,inband_h10,inband_h20
+
+	•	realized_hX = close_{t+X}
+	•	err_hX = realized_hX - pred_hX (use price level or return consistently)
+	•	hit_hX = sign(realized_hX - close_t) == sign(pred_hX - close_t)
+	•	inband_hX = (realized_hX between p10_hX and p90_hX)
+
+Rolling metrics updater src/compute_metrics.py writes:
+/artifacts/metrics_{SYM}_1day.csv
+
+timestamp,mae_h5,mae_h10,mae_h20,hit_h5,hit_h10,hit_h20,coverage_h5,coverage_h10,coverage_h20,brier_h5,brier_h10,brier_h20,mae_flat_h10,mae_slope_h10
+
+
+⸻
+
+5) Baselines + guardrails
+
+Baselines (baselines.py):
+	•	flat_h: predict close_t
+	•	slope_h: LR over last 20 closes → extrapolate h
+
+Compute baseline MAE per horizon in compute_metrics.py and render:
+	•	“MAE@10: model 0.34 (flat 0.39, slope 0.37) → +13% vs flat”
+
+Guardrails (serve + UI)
+	•	Suppress “Strong UP/DOWN” badges if any of:
+	•	model MAE_h > min(baselines) over last 250d
+	•	coverage_h10 < 0.75
+	•	bandw_norm_h10 in top decile of last 1y
+
+⸻
+
+6) Regime detection (live)
+
+regime.py:
+	•	Volatility: ATR% (14) quantiles over 1y → low/med/high
+	•	Trend: LR slope & R² (50d) → up/down/chop
+Emit {"vol":"med","trend":"up","r2":0.71} and show a badge.
+
+Threshold gating (defaults)
+	•	Consider “bias UP” only if:
+	•	p_up_h10 ≥ 0.62 (after isotonic), and
+	•	bandw_norm_h10 ≤ 1.25 * median_bandw_1y, and
+	•	regime ≠ high-vol or p_up_h10 ≥ 0.66
+
+⸻
+
+7) Streamlit updates (what to show)
+
+Live tab
+	•	Chart (last 1y): price + p50 line for 20d ahead + shaded p10–p90
+	•	Cards per symbol: p_up_h10, Δ@10d (%), bandw_norm_h10, regime badge
+	•	Baseline deltas: “+13% vs flat”, etc.
+
+Backtest tab
+	•	Tiles: MAE/Hit/Coverage per horizon + mini trend charts
+
+Health tab
+	•	Reliability curves; Brier per horizon
+	•	Coverage gauge vs target; drift alerts (feature PSI, MAE drift)
+
+⸻
+
+8) Cron schedule (daily)
+
+Run these after official close & data settle (e.g., 4:15–4:30pm ET):
+
+# 4:15 PM ET: fetch fresh, infer, snapshot
+python -m src.serve --symbols AAPL,MSFT,UBER,GOOGL,TSLA --interval 1day
+
+# 4:20 PM ET: backfill realizeds (for older t+h)
+python -m src.fill_realized --symbols AAPL,MSFT,UBER,GOOGL,TSLA --interval 1day
+
+# 4:25 PM ET: recompute rolling metrics
+python -m src.compute_metrics --symbols AAPL,MSFT,UBER,GOOGL,TSLA --interval 1day
+
+
+⸻
+
+9) Output schema (contract)
+
+/artifacts/{SYM}_1day_forecast.json
+
+{
+  "schema":"v1",
+  "timestamp":"2025-09-24T16:15:00-04:00",
+  "symbol":"AAPL",
+  "interval":"1day",
+  "horizons":[5,10,20],
+  "pred_path":{"5":[...],"10":[...],"20":[...]},
+  "bands":{
+    "5":{"p10":[...],"p50":[...],"p90":[...]},
+    "10":{"p10":[...],"p50":[...],"p90":[...]},
+    "20":{"p10":[...],"p50":[...],"p90":[...]}
+  },
+  "probs":{"up_h5":0.66,"up_h10":0.63,"up_h20":0.59},
+  "regime":{"vol":"med","trend":"up","r2":0.71},
+  "metrics_snapshot":{
+    "mae":{"10":0.018},
+    "hit":{"10":0.57},
+    "coverage":{"20":0.81},
+    "baselines":{"mae_flat_10":0.021,"mae_slope_10":0.020}
+  }
+}
+
+
+⸻
+
+10) Quick fixes for common snags
+	•	LightGBM OpenMP: ensure libgomp present (your agent handled this).
+	•	Daily frequency: normalize to NY close timestamps, avoid partial sessions; forward-fill missing trading days only.
+	•	Label/feature alignment: always trim features by max(horizon) at tail; keep identical index.
+
+⸻
+
+What I recommend you tell the agent to do right now
+	•	Train MSFT, UBER, GOOGL, TSLA (daily) and persist models/scalers.
+	•	Add isotonic calibration and split-conformal; emit calibrated p_up and p10/p50/p90 bands.
+	•	Turn on snapshotting + backfill realizeds + metrics rollup and display them in Streamlit with baseline comparisons and guardrails.
+
+If you want, I can also give you stubs for fill_realized.py, compute_metrics.py, and a minimal ensemble.py next so your agent just fills in the bodies.

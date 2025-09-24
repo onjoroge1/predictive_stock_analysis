@@ -1,6 +1,6 @@
 {
   "symbol": "AAPL",
-  "timestamp": "2025-09-24T15:14:08.755987+00:00",
+  "timestamp": "2025-09-24T15:52:26.664603+00:00",
   "current_price": 254.42999,
   "interval": "1day",
   "horizons": [
@@ -73,7 +73,7 @@
     }
   },
   "metrics": null,
-  "data_freshness": "live",
+  "data_freshness": "cached",
   "model_version": "v1",
   "schema": "v1"
 }

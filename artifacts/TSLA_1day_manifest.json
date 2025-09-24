@@ -1,0 +1,28 @@
+{
+  "symbol": "TSLA",
+  "timestamp": "2025-09-24T15:55:23.032398",
+  "interval": "1day",
+  "data_rows": 346,
+  "features": 19,
+  "samples": 297,
+  "scaler_path": "models/scalers/TSLA_1day_scaler.pkl",
+  "models": {
+    "h5": {
+      "accuracy": 0.6363636363636364,
+      "model_path": "models/checkpoints/lgbm_TSLA_h5.txt"
+    },
+    "h10": {
+      "accuracy": 0.8181818181818182,
+      "model_path": "models/checkpoints/lgbm_TSLA_h10.txt"
+    },
+    "h20": {
+      "accuracy": 0.8181818181818182,
+      "model_path": "models/checkpoints/lgbm_TSLA_h20.txt"
+    }
+  },
+  "horizons": [
+    5,
+    10,
+    20
+  ]
+}

@@ -1,6 +1,6 @@
 {
   "symbol": "TSLA",
-  "timestamp": "2025-09-24T15:14:12.340884+00:00",
+  "timestamp": "2025-09-24T15:47:05.793116+00:00",
   "current_price": 425.85001,
   "interval": "1day",
   "horizons": [
@@ -73,7 +73,7 @@
     }
   },
   "metrics": null,
-  "data_freshness": "live",
+  "data_freshness": "cached",
   "model_version": "v1",
   "schema": "v1"
 }

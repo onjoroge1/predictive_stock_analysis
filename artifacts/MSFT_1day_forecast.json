@@ -1,6 +1,6 @@
 {
   "symbol": "MSFT",
-  "timestamp": "2025-09-24T15:14:09.693303+00:00",
+  "timestamp": "2025-09-24T15:43:47.363985+00:00",
   "current_price": 509.23001,
   "interval": "1day",
   "horizons": [
@@ -73,7 +73,7 @@
     }
   },
   "metrics": null,
-  "data_freshness": "live",
+  "data_freshness": "cached",
   "model_version": "v1",
   "schema": "v1"
 }

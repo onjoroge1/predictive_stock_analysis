@@ -1,6 +1,6 @@
 {
   "symbol": "UBER",
-  "timestamp": "2025-09-24T15:14:10.574853+00:00",
+  "timestamp": "2025-09-24T15:45:23.328825+00:00",
   "current_price": 97.8,
   "interval": "1day",
   "horizons": [
@@ -73,7 +73,7 @@
     }
   },
   "metrics": null,
-  "data_freshness": "live",
+  "data_freshness": "cached",
   "model_version": "v1",
   "schema": "v1"
 }
