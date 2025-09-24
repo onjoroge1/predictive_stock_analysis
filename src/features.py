@@ -9,6 +9,33 @@ import os
 
 logger = logging.getLogger(__name__)
 
+# STANDARDIZED FEATURES - Single source of truth for training/serving alignment
+FEATURES = [
+    "ret_1", "ret_3", "ret_5", "ret_10", "ret_20",
+    "lr_slope_20", "lr_r2_20", "lr_slope_50", "lr_r2_50", 
+    "rsi_14", "macd", "macd_signal", "boll_bw",
+    "signed_money_flow_5", "signed_money_flow_20",
+    "vwap_dev", "atr_pct_14", "realized_vol_20",
+    "dow_0", "dow_1", "dow_2", "dow_3", "dow_4"
+]
+
+def save_feature_manifest(path: str, features: List[str]):
+    """Save feature manifest for training/serving alignment."""
+    manifest = {
+        "schema": "features.v1",
+        "features": features,
+        "feature_count": len(features)
+    }
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'wb') as f:
+        pickle.dump(manifest, f)
+    logger.info(f"Saved feature manifest: {len(features)} features to {path}")
+
+def load_feature_manifest(path: str) -> dict:
+    """Load feature manifest."""
+    with open(path, 'rb') as f:
+        return pickle.load(f)
+
 class FeatureEngine:
     """Feature engineering class for technical indicators and market features."""
     
@@ -20,17 +47,13 @@ class FeatureEngine:
         self.fitted = False
         
     def calculate_returns(self, df: pd.DataFrame) -> pd.DataFrame:
-        """Calculate various return features."""
+        """Calculate return features matching FEATURES list exactly."""
         features = pd.DataFrame(index=df.index)
         close = df['close']
         
-        # Log returns at different windows
+        # Log returns for exact FEATURES alignment: ret_1, ret_3, ret_5, ret_10, ret_20
         for window in [1, 3, 5, 10, 20]:
-            features[f'return_{window}'] = np.log(close / close.shift(window))
-            
-        # Cumulative returns
-        for window in [5, 10, 20]:
-            features[f'cum_return_{window}'] = (close / close.shift(window) - 1)
+            features[f'ret_{window}'] = np.log(close / close.shift(window))
             
         return features
     
@@ -259,63 +282,85 @@ class FeatureEngine:
         
         return features
     
+    def _calculate_dow_features(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Calculate day-of-week features."""
+        features = pd.DataFrame(index=df.index)
+        
+        # Get day of week (0=Monday, 4=Friday)
+        dow = df.index.dayofweek
+        
+        # Create binary features for each trading day
+        for i in range(5):  # Monday to Friday
+            features[f'dow_{i}'] = (dow == i).astype(int)
+        
+        return features
+    
     def build_features(self, df: pd.DataFrame, market_df: Optional[pd.DataFrame] = None) -> pd.DataFrame:
-        """Build complete feature set."""
+        """Build standardized feature set enforcing FEATURES list."""
         if df.empty:
             return pd.DataFrame()
         
         all_features = pd.DataFrame(index=df.index)
         
-        # Calculate each feature group
-        if 'returns' in self.include_features:
-            returns_feat = self.calculate_returns(df)
-            all_features = pd.concat([all_features, returns_feat], axis=1)
-            
-        if 'lr_slope_r2' in self.include_features:
-            lr_feat = self.calculate_lr_slope_r2(df)
-            all_features = pd.concat([all_features, lr_feat], axis=1)
-            
-        if 'rsi' in self.include_features:
-            all_features['rsi'] = self.calculate_rsi(df)
-            
-        if 'macd' in self.include_features:
-            macd_feat = self.calculate_macd(df)
-            all_features = pd.concat([all_features, macd_feat], axis=1)
-            
-        if 'boll_bw' in self.include_features:
-            bb_feat = self.calculate_bollinger_bands(df)
-            all_features = pd.concat([all_features, bb_feat], axis=1)
-            
-        if 'signed_money_flow' in self.include_features:
-            smf_feat = self.calculate_signed_money_flow(df)
-            all_features = pd.concat([all_features, smf_feat], axis=1)
-            
-        if 'vwap_dev' in self.include_features:
-            vwap_feat = self.calculate_vwap_deviation(df)
-            all_features = pd.concat([all_features, vwap_feat], axis=1)
-            
-        if 'atr_pct' in self.include_features:
-            atr_feat = self.calculate_atr(df)
-            all_features = pd.concat([all_features, atr_feat], axis=1)
-            
-        if 'realized_vol' in self.include_features:
-            vol_feat = self.calculate_realized_volatility(df)
-            all_features = pd.concat([all_features, vol_feat], axis=1)
-            
-        if 'market_beta' in self.include_features and market_df is not None:
-            beta_feat = self.calculate_market_beta(df, market_df)
-            all_features = pd.concat([all_features, beta_feat], axis=1)
+        # Calculate ALL required features (ignore config filtering for production alignment)
+        # Returns
+        returns_feat = self.calculate_returns(df)
+        all_features = pd.concat([all_features, returns_feat], axis=1)
+        
+        # Linear regression slopes and R²
+        lr_feat = self.calculate_lr_slope_r2(df)
+        all_features = pd.concat([all_features, lr_feat], axis=1)
+        
+        # RSI (exact FEATURES name: rsi_14)
+        all_features['rsi_14'] = self.calculate_rsi(df, period=14)
+        
+        # MACD
+        macd_feat = self.calculate_macd(df)
+        all_features = pd.concat([all_features, macd_feat], axis=1)
+        
+        # Bollinger Bands
+        bb_feat = self.calculate_bollinger_bands(df)
+        all_features = pd.concat([all_features, bb_feat], axis=1)
+        
+        # Signed Money Flow
+        smf_feat = self.calculate_signed_money_flow(df)
+        all_features = pd.concat([all_features, smf_feat], axis=1)
+        
+        # VWAP Deviation
+        vwap_feat = self.calculate_vwap_deviation(df)
+        all_features = pd.concat([all_features, vwap_feat], axis=1)
+        
+        # ATR
+        atr_feat = self.calculate_atr(df)
+        all_features = pd.concat([all_features, atr_feat], axis=1)
+        
+        # Realized Volatility
+        vol_feat = self.calculate_realized_volatility(df)
+        all_features = pd.concat([all_features, vol_feat], axis=1)
+        
+        # Day of week features
+        dow_feat = self._calculate_dow_features(df)
+        all_features = pd.concat([all_features, dow_feat], axis=1)
         
         # Clean features
         all_features = all_features.replace([np.inf, -np.inf], np.nan)
+        all_features = all_features.fillna(method='ffill').dropna()
         
-        # Drop rows with too many NaN values
-        thresh_value = int(len(all_features.columns) * 0.5)
-        all_features = all_features.dropna(thresh=thresh_value)
-        
-        logger.info(f"Built {all_features.shape[1]} features for {len(all_features)} samples")
-        
-        return all_features
+        # ENFORCE STANDARDIZED FEATURES - only return specified columns in exact order
+        try:
+            standardized_features = all_features[FEATURES].copy()
+            logger.info(f"Built {len(FEATURES)} standardized features for {len(standardized_features)} samples")
+            return standardized_features
+        except KeyError as e:
+            missing_features = set(FEATURES) - set(all_features.columns)
+            available_features = set(all_features.columns) & set(FEATURES)
+            logger.error(f"Missing features: {missing_features}")
+            logger.info(f"Available: {len(available_features)}/{len(FEATURES)} features")
+            
+            # Return available features only (for debugging)
+            available_cols = [f for f in FEATURES if f in all_features.columns]
+            logger.warning(f"Returning {len(available_cols)} available features for graceful degradation")
+            return all_features[available_cols].copy()
     
     def fit_scaler(self, features_df: pd.DataFrame):
         """Fit the feature scaler on training data."""

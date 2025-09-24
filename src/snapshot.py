@@ -41,13 +41,17 @@ class PredictionSnapshot:
         # Add predictions for each horizon
         for horizon, pred_data in predictions.items():
             if pred_data and isinstance(pred_data, dict):
-                row[f'pred_{horizon}'] = pred_data.get('predicted_price', pred_data.get('expected_return', np.nan))
+                # Store predictions in RETURN SPACE for consistency
+                row[f'expected_return_{horizon}'] = pred_data.get('expected_return', np.nan)
                 row[f'p_up_{horizon}'] = pred_data.get('probability_up', np.nan)
                 row[f'direction_{horizon}'] = pred_data.get('direction_pred', 0)
-                row[f'p10_{horizon}'] = pred_data.get('band_p10', np.nan)
-                row[f'p50_{horizon}'] = pred_data.get('band_p50', np.nan) 
-                row[f'p90_{horizon}'] = pred_data.get('band_p90', np.nan)
+                # Return bands (conformal prediction in return space)
+                row[f'ret_p10_{horizon}'] = pred_data.get('band_p10', np.nan)
+                row[f'ret_p50_{horizon}'] = pred_data.get('band_p50', np.nan) 
+                row[f'ret_p90_{horizon}'] = pred_data.get('band_p90', np.nan)
                 row[f'confidence_{horizon}'] = pred_data.get('confidence', 0.0)
+                # Optional: Store price equivalent for display (but primary data is returns)
+                row[f'pred_price_{horizon}'] = pred_data.get('predicted_price', np.nan)
                 
         # Add regime and metadata
         row.update({

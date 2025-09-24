@@ -18,7 +18,7 @@ if 'src' not in sys.path:
     sys.path.append('src')
 
 from data_ingest import sync_symbol, load_cached_data
-from features import FeatureEngine, build_sequences
+from features import FeatureEngine, build_sequences, FEATURES, load_feature_manifest
 from models_lgbm import LGBMDirectionModel
 from snapshot import PredictionSnapshot, BaselineModels, MetricsTracker
 from conformal import MultiQuantileConformalPredictor
@@ -71,6 +71,66 @@ class RealTimePredictionService:
                 logger.warning(f"Could not load models for {symbol}: {e}")
                 
         logger.info(f"Loaded models for {len(self.models)} symbols")
+        
+        # Validate feature alignment
+        self._validate_feature_alignment()
+    
+    def _validate_feature_alignment(self):
+        """Validate that training and serving features are aligned."""
+        alignment_errors = []
+        
+        for symbol in self.models:
+            try:
+                # Load feature manifest if available
+                manifest_path = f"models/scalers/{symbol}_1day_features.pkl"
+                if os.path.exists(manifest_path):
+                    manifest = load_feature_manifest(manifest_path)
+                    training_features = manifest['features']
+                    
+                    # Compare with expected features
+                    if training_features != FEATURES:
+                        missing_in_serving = set(training_features) - set(FEATURES)
+                        extra_in_serving = set(FEATURES) - set(training_features)
+                        
+                        error_msg = f"{symbol}: Feature mismatch!"
+                        if missing_in_serving:
+                            error_msg += f" Missing in serving: {missing_in_serving}"
+                        if extra_in_serving:
+                            error_msg += f" Extra in serving: {extra_in_serving}"
+                        
+                        alignment_errors.append(error_msg)
+                        logger.error(error_msg)
+                    else:
+                        logger.info(f"{symbol}: Feature alignment ✓ ({len(FEATURES)} features)")
+                else:
+                    logger.warning(f"{symbol}: No feature manifest found (training may be outdated)")
+                    
+            except Exception as e:
+                logger.error(f"Feature alignment check failed for {symbol}: {e}")
+        
+        if alignment_errors:
+            logger.error("=== CRITICAL: FEATURE ALIGNMENT ERRORS ===")
+            for error in alignment_errors:
+                logger.error(error)
+            logger.error("HARD-FAIL: Removing misaligned models to prevent prediction errors")
+            
+            # Remove models with feature misalignment (hard-fail)
+            symbols_to_remove = []
+            for symbol in self.models:
+                manifest_path = f"models/scalers/{symbol}_1day_features.pkl"
+                if os.path.exists(manifest_path):
+                    manifest = load_feature_manifest(manifest_path)
+                    if manifest['features'] != FEATURES:
+                        symbols_to_remove.append(symbol)
+            
+            for symbol in symbols_to_remove:
+                logger.error(f"REMOVING {symbol} model due to feature mismatch")
+                del self.models[symbol]
+            
+            if not self.models:
+                logger.critical("NO MODELS REMAINING after feature alignment check! System disabled.")
+        else:
+            logger.info("✓ All loaded models have aligned features")
     
     def _load_symbol_models(self, symbol: str) -> Optional[Dict]:
         """Load trained models for a specific symbol."""

@@ -1,0 +1,214 @@
+🔥 huge progress. Now let’s tighten the screws so this thing is correct, aligned, and production-safe. Below are the very next fixes (with code you can drop in), plus quick checks so you know they’re done right.
+
+⸻
+
+0) Decide the unit of prediction (PRICE vs RETURN) — and stick to it
+
+Right now you’ve got a units mismatch (some pieces using price levels, others returns). Pick one. I recommend future returns for modeling + conformal, then convert to price for display.
+
+Contract (daily):
+	•	Label per horizon h:
+y_ret_h = close[t+h]/close[t] - 1  (a scalar return at horizon h)
+	•	Model outputs: ŷ_ret_h
+	•	Bands in return space (from conformal), then convert to price:
+	•	pred_price_h = close_t * (1 + ŷ_ret_h)
+	•	p10_price_h = close_t * (1 + p10_ret_h), etc.
+
+Fix labels (if needed)
+
+# labels.py
+def make_labels(df, horizons=(5,10,20)):
+    out = {}
+    for h in horizons:
+        ret = df['close'].shift(-h) / df['close'] - 1.0
+        out[f'y_ret_h{h}'] = ret
+    return pd.DataFrame(out, index=df.index)
+
+
+⸻
+
+1) Make conformal operate in return space (not price)
+
+If your conformal is currently fitted on price residuals, switch to return residuals.
+
+# conformal.py
+import numpy as np
+
+def fit_split_conformal_returns(y_true_ret, y_pred_ret):
+    # nonconformity = absolute error in RETURN space
+    scores = np.abs(y_true_ret - y_pred_ret)
+    return scores  # keep the vector; store per symbol/horizon
+
+def predict_interval_returns(y_pred_ret, scores, alpha=0.10):
+    q = np.quantile(scores, 1 - alpha)
+    return (y_pred_ret - q, y_pred_ret + q)  # (p10_ret, p90_ret)
+
+At serve time (convert to prices):
+
+# inside serve loop, after getting pred return & band returns
+pred_price = close_t * (1 + y_pred_ret)
+p10_price  = close_t * (1 + p10_ret)
+p50_price  = close_t * (1 + y_pred_ret)   # median == pred
+p90_price  = close_t * (1 + p90_ret)
+
+Coverage check (daily backfill):
+Use realized return: real_ret_h = close[t+h]/close[t] - 1.
+Band inclusion: p10_ret <= real_ret_h <= p90_ret.
+
+⸻
+
+2) Align training vs inference features (single source of truth)
+
+Your agent noted a feature mismatch. Lock this down.
+
+Freeze a FeatureSpec and serialize it with the scaler
+
+# features.py
+FEATURES = [
+    "ret_1","ret_3","ret_5","ret_10","ret_20",
+    "lr_slope_20","lr_r2_20","lr_slope_50","lr_r2_50",
+    "rsi_14","macd","macd_signal","boll_bw",
+    "signed_money_flow_5","signed_money_flow_20",
+    "vwap_dev","atr_pct_14","realized_vol_20",
+    "beta_spy_60","beta_sector_60",
+    "dow_0","dow_1","dow_2","dow_3","dow_4",
+    "earnings_pre3","earnings_post3"
+]
+
+def build_features(df) -> pd.DataFrame:
+    # ... compute all columns above, fill NaNs, align index ...
+    X = df[FEATURES].copy()
+    return X
+
+# utils.py
+import json, hashlib, joblib
+
+def save_feature_manifest(path:str, features:list[str]):
+    man = {"schema":"features.v1","features":features}
+    joblib.dump(man, path)  # or json
+def load_feature_manifest(path:str):
+    return joblib.load(path)
+
+During training:
+	•	Save models/scalers/{SYM}_1day_scaler.pkl
+	•	Save models/scalers/{SYM}_1day_features.pkl (the manifest with FEATURES list)
+
+During serve:
+	•	Recompute build_features(df), then assert columns match manifest (order + names). If not → log error & degrade to baseline.
+
+# serve.py
+man = load_feature_manifest(f"models/scalers/{sym}_1day_features.pkl")
+assert FEATURES == man["features"], "Feature mismatch — aborting model inference for safety."
+
+
+⸻
+
+3) Baselines and metrics should use the same unit
+	•	MAE/RMSE on returns (clean comparison), display price errors as secondary if you want.
+	•	Directional hit: compare sign(ŷ_ret_h) vs sign(real_ret_h).
+	•	Coverage: band in return space.
+
+# compute_metrics.py
+mae_h = np.mean(np.abs(real_ret_h - pred_ret_h))
+hit_h = np.mean(np.sign(real_ret_h) == np.sign(pred_ret_h))
+inband_h = np.mean((real_ret_h >= p10_ret_h) & (real_ret_h <= p90_ret_h))
+
+
+⸻
+
+4) Snapshot schema (final)
+
+/artifacts/preds_log_{SYM}_1day.csv
+
+t,symbol,close_t,
+pred_ret_h5,p10_ret_h5,p50_ret_h5,p90_ret_h5,
+pred_ret_h10,p10_ret_h10,p50_ret_h10,p90_ret_h10,
+pred_ret_h20,p10_ret_h20,p50_ret_h20,p90_ret_h20,
+p_up_h5,p_up_h10,p_up_h20,bandw_norm_h10,regime
+
+fill_realized.py appends:
+
+real_ret_h5,real_ret_h10,real_ret_h20,
+err_ret_h5,err_ret_h10,err_ret_h20,
+hit_h5,hit_h10,hit_h20,
+inband_h5,inband_h10,inband_h20
+
+bandw_norm_h10 should be computed in price or return consistently. I suggest return:
+
+bandw_norm_h10 = (p90_ret_h10 - p10_ret_h10) / median_bandw_ret_h10_last_1y
+
+
+⸻
+
+5) Serve-time order of ops (bug-proof)
+	1.	Pull latest daily bar (settled close).
+	2.	Build features → check against manifest.
+	3.	Scale with saved scaler.
+	4.	LightGBM: raw probs → isotonic → p_up_h*.
+	5.	TCN / regressor: predict return ŷ_ret_h.
+	6.	Conformal (returns): p10/p90 in return space → convert to price for UI.
+	7.	Log snapshot (return fields + regime + bandw_norm).
+	8.	Write /artifacts/{SYM}_1day_forecast.json (include both return + price bands for convenience).
+
+⸻
+
+6) Guardrails (activated now)
+	•	Suppress “Strong UP/DOWN” if:
+	•	250-day MAE_ret_h10 of model > min(flat_ret, slope_ret), or
+	•	Coverage_h10 < 0.75, or
+	•	bandw_norm_h10 in top 10% of last 1y, or
+	•	earnings window flag active (optional: downgrade confidence).
+
+⸻
+
+7) Streamlit quick fixes
+	•	All charts: show price (user-friendly), but tooltips include return predictions & band width in %.
+	•	Health tab: reliability curves for p_up_h*, Brier; coverage gauges for h5/h10/h20.
+	•	Backtest tab: MAE (ret) + deltas vs baselines; hist of residuals (ret).
+
+⸻
+
+8) Tests you can run right now
+
+Unit alignment
+
+# test_units.py
+assert all(col in FEATURES for col in load_feature_manifest(path)["features"])
+# Train->Serve scaler equality:
+X_train_scaled = scaler.transform(X_train.iloc[-5:])
+X_serve_scaled = scaler.transform(build_features(df_serve).loc[X_train.index[-5:]])
+np.testing.assert_allclose(X_train_scaled, X_serve_scaled, rtol=1e-6, atol=1e-6)
+
+Coverage sanity
+	•	On last 250 finished predictions, coverage for p10–p90 should hover ~0.8±0.05. If not:
+	•	Increase calibration window or smooth quantile; check regime segmentation.
+
+No repaint
+	•	Re-run fill_realized.py twice; metrics must be identical.
+
+⸻
+
+9) Cron (Daily ET)
+
+Keep your 4:15/4:20/4:25 pm ET jobs. Add a 5:00 pm ET sanity job that validates:
+	•	Forecast JSONs exist for all 5 symbols
+	•	Snapshot appended for today
+	•	Metrics file updated and non-NaN
+
+⸻
+
+10) Nice-to-add once stable
+	•	Earnings-aware masking or dual models (pre/post earnings).
+	•	Sector/market context gating (SPY/sector momentum must align).
+	•	Manifest with git_sha, config_hash, and artifact list for traceability.
+
+⸻
+
+Copy-paste checklist for your agent (immediate)
+	1.	Switch all labels/models/conformal to RETURN space; convert to price only for display.
+	2.	Re-train conformal on return residuals; update serve to return both return+price bands.
+	3.	Enforce feature manifest at serve; fail closed on mismatch.
+	4.	Update snapshot & metrics to use return-based MAE/hit/coverage.
+	5.	Enable guardrails and show baseline deltas in UI.
+
+If you hit anything weird, paste the exact snapshot row + the metrics row for one day, and I’ll spot where the leak/mismatch is coming from.

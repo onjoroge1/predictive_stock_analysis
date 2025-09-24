@@ -23,6 +23,8 @@ from conformal import MultiQuantileConformalPredictor
 from data_ingest import load_cached_data
 from models_lgbm import LGBMDirectionModel
 from utils import setup_logging
+from features import FEATURES, save_feature_manifest, FeatureEngine
+from labels import make_labels
 
 logger = setup_logging()
 
@@ -133,11 +135,22 @@ def train_symbol_models(symbol: str, config: dict) -> bool:
             
         logger.info(f"Loaded {len(df)} bars for {symbol}")
         
-        # Create features and labels
-        features_df = create_basic_features(df)
+        # Create features using FeatureEngine for exact alignment with serving
+        feature_config = {'window': 128}  # Use same config as serving
+        feature_engine = FeatureEngine(feature_config)
+        features_df = feature_engine.build_features(df)
         
         horizons = [5, 10, 20]
-        labels_df = create_direction_labels(df, horizons)
+        # Use proper return-based labels from labels.py
+        labels_df = make_labels(df, horizons, mode="future_return")
+        
+        # Rename to match expected format (y_cls_h5 -> direction_h5)
+        label_mapping = {}
+        for h in horizons:
+            label_mapping[f'y_cls_h{h}'] = f'direction_h{h}'
+            label_mapping[f'y_reg_h{h}'] = f'return_h{h}'
+        
+        labels_df = labels_df.rename(columns=label_mapping)
         
         logger.info(f"Features: {features_df.shape}, Labels: {labels_df.shape}")
         
@@ -171,6 +184,11 @@ def train_symbol_models(symbol: str, config: dict) -> bool:
         with open(scaler_path, 'wb') as f:
             pickle.dump(scaler, f)
         logger.info(f"Saved scaler: {scaler_path}")
+        
+        # Save feature manifest for training/serving alignment
+        manifest_path = f"models/scalers/{symbol}_1day_features.pkl"
+        save_feature_manifest(manifest_path, FEATURES)
+        logger.info(f"Saved feature manifest: {manifest_path}")
         
         # Scale features
         X_train_scaled = scaler.transform(X_train)

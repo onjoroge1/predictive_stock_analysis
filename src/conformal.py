@@ -81,7 +81,7 @@ class SplitConformalPredictor:
         return lower_bounds, upper_bounds
 
 class MultiQuantileConformalPredictor:
-    """Conformal predictor for multiple quantile levels."""
+    """Conformal predictor for multiple quantile levels operating in RETURN SPACE."""
     
     def __init__(self, quantile_levels: List[float] = [0.1, 0.5, 0.9]):
         """

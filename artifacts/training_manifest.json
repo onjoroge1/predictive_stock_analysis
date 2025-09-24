@@ -1,12 +1,9 @@
 {
-  "timestamp": "2025-09-24T16:01:48.502273",
+  "timestamp": "2025-09-24T16:27:42.445326",
   "interval": "1day",
-  "symbols_trained": 4,
-  "symbols_total": 4,
+  "symbols_trained": 0,
+  "symbols_total": 1,
   "results": {
-    "MSFT": true,
-    "UBER": true,
-    "GOOGL": true,
-    "TSLA": true
+    "AAPL": false
   }
 }
