@@ -226,9 +226,12 @@ class RealTimePredictionService:
                 return None
             
             # Scale features using trained scaler
-            feature_engine.scaler = self.models[symbol]['scaler']
-            feature_engine.fitted = True
-            features_scaled = feature_engine.transform_features(features_df)
+            scaler = self.models[symbol]['scaler']
+            features_scaled = pd.DataFrame(
+                scaler.transform(features_df),
+                index=features_df.index,
+                columns=features_df.columns
+            )
             
             # Get latest features for prediction
             latest_features = features_scaled.tail(1)
