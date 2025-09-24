@@ -312,13 +312,19 @@ def display_data_status():
         if df is not None and not df.empty:
             last_update = df.index[-1]
             rows = len(df)
-            age_hours = (datetime.now() - last_update.tz_localize(None)).total_seconds() / 3600
+            # Handle timezone-aware timestamps safely
+            ts = pd.Timestamp(last_update)
+            if ts.tzinfo is not None:
+                last_update_naive = ts.tz_convert('UTC').tz_localize(None)
+            else:
+                last_update_naive = ts
+            age_hours = (datetime.now() - last_update_naive).total_seconds() / 3600
             
             status = "🟢 Fresh" if age_hours < 1 else "🟡 Stale" if age_hours < 24 else "🔴 Old"
             
             status_data.append({
                 'Symbol': symbol,
-                'Last Update': last_update.strftime('%Y-%m-%d %H:%M'),
+                'Last Update': pd.Timestamp(last_update).strftime('%Y-%m-%d %H:%M'),
                 'Rows': rows,
                 'Age (hours)': f"{age_hours:.1f}",
                 'Status': status

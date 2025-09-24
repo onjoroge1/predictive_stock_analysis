@@ -149,7 +149,7 @@ class PredictionServer:
             last_sequence = features_scaled.tail(window).values.reshape(1, window, -1)  # Last window for TCN
             
             predictions = {
-                'timestamp': df.index[-1].isoformat(),
+                'timestamp': pd.Timestamp(df.index[-1]).isoformat(),
                 'symbol': symbol,
                 'interval': self.config['data']['interval'],
                 'current_price': float(df['close'].iloc[-1]),

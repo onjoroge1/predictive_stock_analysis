@@ -164,6 +164,7 @@ class TCNModel:
         best_val_loss = float('inf')
         patience_counter = 0
         patience = 20
+        best_model_state = model.state_dict().copy()  # Initialize best model state
         
         for epoch in range(epochs):
             # Training
