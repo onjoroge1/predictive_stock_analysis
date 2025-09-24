@@ -8,13 +8,22 @@ import logging
 from typing import Dict, List, Optional
 import traceback
 
-from .utils import load_config, save_json, ensure_dirs, setup_logging
-from .data_ingest import sync_symbol
-from .features import FeatureEngine, build_sequences
-from .labels import make_labels
-from .models_lgbm import LGBMDirectionModel
-from .models_tcn import TCNModel
-from .conformal import MultiQuantileConformalPredictor
+try:
+    from .utils import load_config, save_json, ensure_dirs, setup_logging
+    from .data_ingest import sync_symbol
+    from .features import FeatureEngine, build_sequences
+    from .labels import make_labels
+    from .models_lgbm import LGBMDirectionModel
+    from .models_tcn import TCNModel
+    from .conformal import MultiQuantileConformalPredictor
+except ImportError:
+    from utils import load_config, save_json, ensure_dirs, setup_logging
+    from data_ingest import sync_symbol
+    from features import FeatureEngine, build_sequences
+    from labels import make_labels
+    from models_lgbm import LGBMDirectionModel
+    from models_tcn import TCNModel
+    from conformal import MultiQuantileConformalPredictor
 
 logger = logging.getLogger(__name__)
 

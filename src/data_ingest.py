@@ -7,7 +7,10 @@ from datetime import datetime, timedelta
 import pytz
 from typing import Optional, List
 import logging
-from .utils import ensure_dirs, align_timezone, forward_fill_missing
+try:
+    from .utils import ensure_dirs, align_timezone, forward_fill_missing
+except ImportError:
+    from utils import ensure_dirs, align_timezone, forward_fill_missing
 
 logger = logging.getLogger(__name__)
 

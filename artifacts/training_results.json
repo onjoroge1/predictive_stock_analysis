@@ -1,0 +1,7 @@
+{
+  "AAPL": {
+    "status": "error",
+    "error": "Unknown type of parameter:class_weight, got:dict",
+    "timestamp": "2025-09-24T14:11:21.234737"
+  }
+}

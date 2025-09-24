@@ -4,11 +4,18 @@ from typing import Dict, List, Tuple, Optional
 import logging
 from datetime import datetime, timedelta
 from sklearn.metrics import mean_absolute_error, mean_squared_error, accuracy_score, roc_auc_score
-from .features import FeatureEngine, build_sequences
-from .labels import make_labels, validate_labels
-from .models_lgbm import LGBMDirectionModel
-from .models_tcn import TCNModel
-from .conformal import MultiQuantileConformalPredictor, evaluate_coverage
+try:
+    from .features import FeatureEngine, build_sequences
+    from .labels import make_labels, validate_labels
+    from .models_lgbm import LGBMDirectionModel
+    from .models_tcn import TCNModel
+    from .conformal import MultiQuantileConformalPredictor, evaluate_coverage
+except ImportError:
+    from features import FeatureEngine, build_sequences
+    from labels import make_labels, validate_labels
+    from models_lgbm import LGBMDirectionModel
+    from models_tcn import TCNModel
+    from conformal import MultiQuantileConformalPredictor, evaluate_coverage
 
 logger = logging.getLogger(__name__)
 

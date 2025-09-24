@@ -43,11 +43,18 @@ class LGBMDirectionModel:
         X_train_arr, y_train_arr = self.prepare_data(X_train, y_train)
         X_valid_arr, y_valid_arr = self.prepare_data(X_valid, y_valid)
         
-        # Calculate class weights
+        # Calculate class weights for balanced training
         unique_classes, class_counts = np.unique(y_train_arr, return_counts=True)
         total_samples = len(y_train_arr)
-        class_weights = {cls: total_samples / (len(unique_classes) * count) 
-                        for cls, count in zip(unique_classes, class_counts)}
+        # Convert to list format for LightGBM
+        class_weight_list = []
+        for cls in [0, 1]:  # Binary classification
+            if cls in unique_classes:
+                idx = np.where(unique_classes == cls)[0][0]
+                weight = total_samples / (2 * class_counts[idx])
+                class_weight_list.append(weight)
+            else:
+                class_weight_list.append(1.0)
         
         # Prepare datasets
         train_data = lgb.Dataset(X_train_arr, label=y_train_arr)
@@ -64,7 +71,7 @@ class LGBMDirectionModel:
             'bagging_fraction': self.config.get('subsample', 0.8),
             'bagging_freq': 5,
             'min_child_samples': 20,
-            'class_weight': class_weights,
+            'class_weight': class_weight_list,
             'verbose': -1,
             'random_state': 42
         }
