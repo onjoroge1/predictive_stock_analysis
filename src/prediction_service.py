@@ -75,27 +75,38 @@ class RealTimePredictionService:
     def _load_symbol_models(self, symbol: str) -> Optional[Dict]:
         """Load trained models for a specific symbol."""
         
-        # Load feature scaler
-        scaler_path = f"models/checkpoints/feature_scaler_{symbol}.pkl"
+        # Load feature scaler (try per-symbol format first)
+        scaler_path = f"models/scalers/{symbol}_1day_scaler.pkl"
         if not os.path.exists(scaler_path):
-            logger.warning(f"No scaler found for {symbol}")
-            return None
+            # Fallback to old format
+            scaler_path = f"models/checkpoints/feature_scaler_{symbol}.pkl"
+            if not os.path.exists(scaler_path):
+                logger.warning(f"No scaler found for {symbol}")
+                return None
             
         with open(scaler_path, 'rb') as f:
             scaler = pickle.load(f)
         
-        # Load LightGBM models
+        # Load LightGBM models and conformal predictors
         lgbm_model = LGBMDirectionModel(self.config.get('model', {}).get('lgbm', {}))
+        conformal_predictors = {}
         horizons = self.config['labels']['horizons']
         loaded_horizons = []
         
         for h in horizons:
             horizon_name = f'h{h}'
-            model_path = f"models/checkpoints/lgbm_{horizon_name}.txt"
+            model_path = f"models/checkpoints/lgbm_{symbol}_{horizon_name}.txt"
+            conformal_path = f"models/checkpoints/{symbol}_{horizon_name}_conformal.pkl"
             
             if os.path.exists(model_path):
                 lgbm_model.load_model(horizon_name, model_path)
                 loaded_horizons.append(horizon_name)
+                
+                # Load conformal predictor if available
+                if os.path.exists(conformal_path):
+                    with open(conformal_path, 'rb') as f:
+                        conformal_predictors[horizon_name] = pickle.load(f)
+                    logger.info(f"Loaded conformal predictor for {symbol} {horizon_name}")
         
         if not loaded_horizons:
             return None
@@ -103,6 +114,7 @@ class RealTimePredictionService:
         return {
             'scaler': scaler,
             'lgbm': lgbm_model,
+            'conformal': conformal_predictors,
             'horizons': loaded_horizons,
             'feature_engine': None  # Will be created as needed
         }
@@ -241,9 +253,25 @@ class RealTimePredictionService:
                 expected_return = (prob_up - 0.5) * 0.05  # Scale factor for daily moves
                 predicted_price = current_price * (1 + expected_return)
                 
-                # Generate uncertainty bands (placeholder - will be replaced with conformal)
-                volatility_estimate = 0.02  # 2% daily volatility estimate
-                price_std = current_price * volatility_estimate
+                # Generate uncertainty bands using trained conformal predictors
+                conformal_predictor = models.get('conformal', {}).get(horizon)
+                if conformal_predictor:
+                    # Use real conformal prediction bands
+                    quantile_predictions = conformal_predictor.predict_quantiles(
+                        np.array([prob_up]), horizon
+                    )
+                    band_p10 = predicted_price * (1 + quantile_predictions[0.1][0]) if 0.1 in quantile_predictions else predicted_price * 0.98
+                    band_p50 = predicted_price * (1 + quantile_predictions[0.5][0]) if 0.5 in quantile_predictions else predicted_price
+                    band_p90 = predicted_price * (1 + quantile_predictions[0.9][0]) if 0.9 in quantile_predictions else predicted_price * 1.02
+                else:
+                    # Fallback to volatility-based estimate
+                    volatility_estimate = 0.02  # 2% daily volatility estimate
+                    price_std = current_price * volatility_estimate
+                    band_p10 = predicted_price - 1.28 * price_std
+                    band_p50 = predicted_price
+                    band_p90 = predicted_price + 1.28 * price_std
+                
+                band_width_norm = (band_p90 - band_p10) / current_price
                 
                 predictions[horizon] = {
                     'probability_up': prob_up,
@@ -251,10 +279,10 @@ class RealTimePredictionService:
                     'confidence': confidence,
                     'expected_return': expected_return,
                     'predicted_price': predicted_price,
-                    'band_p10': predicted_price - 1.28 * price_std,  # ~10th percentile
-                    'band_p50': predicted_price,
-                    'band_p90': predicted_price + 1.28 * price_std,  # ~90th percentile
-                    'band_width_norm': (2 * 1.28 * price_std) / current_price,
+                    'band_p10': band_p10,
+                    'band_p50': band_p50,
+                    'band_p90': band_p90,
+                    'band_width_norm': band_width_norm,
                     'horizon_days': int(horizon[1:]) if horizon.startswith('h') else 10
                 }
                 
