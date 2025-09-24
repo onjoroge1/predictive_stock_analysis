@@ -1,0 +1,82 @@
+{
+  "symbol": "AAPL",
+  "timestamp": "2025-09-24T22:25:47.666803+00:00",
+  "current_price": 254.42999,
+  "interval": "1day",
+  "horizons": [
+    5,
+    10,
+    20
+  ],
+  "predictions": {
+    "h5": {
+      "probability_up": 0.4460112848880322,
+      "direction_pred": 0,
+      "confidence": 0.10797743022393558,
+      "expected_return": -0.0026994357555983894,
+      "predicted_price": 253.74317258769747,
+      "band_p10": 253.74317258769747,
+      "band_p50": 366.91549102510214,
+      "band_p90": 507.48634517539494,
+      "band_width_norm": 0.9973005642444016,
+      "horizon_days": 5
+    },
+    "h10": {
+      "probability_up": 0.453281505167188,
+      "direction_pred": 0,
+      "confidence": 0.09343698966562397,
+      "expected_return": -0.0023359247416405993,
+      "predicted_price": 253.83566069134363,
+      "band_p10": 253.83566069134363,
+      "band_p50": 368.8946710346235,
+      "band_p90": 507.67132138268727,
+      "band_width_norm": 0.9976640752583594,
+      "horizon_days": 10
+    },
+    "h20": {
+      "probability_up": 0.35882889639712723,
+      "direction_pred": 0,
+      "confidence": 0.28234220720574554,
+      "expected_return": -0.007058555180143639,
+      "predicted_price": 252.63408187610162,
+      "band_p10": 252.63408187610162,
+      "band_p50": 343.2864906680046,
+      "band_p90": 505.26816375220324,
+      "band_width_norm": 0.9929414448198564,
+      "horizon_days": 20
+    },
+    "regime": {
+      "vol": "med",
+      "trend": "up",
+      "r2": 0.478565311601343
+    },
+    "band_width_norm_h10": 0.9976640752583594
+  },
+  "baselines": {
+    "h5": {
+      "flat": 254.42999,
+      "slope": 258.9388225225564,
+      "flat_return": 0.0,
+      "slope_return": 0.017721309200052986
+    },
+    "h10": {
+      "flat": 254.42999,
+      "slope": 263.4476550451128,
+      "flat_return": 0.0,
+      "slope_return": 0.03544261840010608
+    },
+    "h20": {
+      "flat": 254.42999,
+      "slope": 272.4653200902256,
+      "flat_return": 0.0,
+      "slope_return": 0.07088523680021205
+    }
+  },
+  "metrics": null,
+  "trading_decision": {
+    "error": "'NoneType' object has no attribute 'get'"
+  },
+  "data_freshness": "cached",
+  "model_version": "v1",
+  "schema": "v1"
+}

@@ -73,17 +73,33 @@ st.markdown("""
 @st.cache_resource
 def init_services():
     """Initialize prediction service and metrics tracker."""
-    pred_service = get_prediction_service()
-    metrics_tracker = MetricsTracker()
-    return pred_service, metrics_tracker
+    try:
+        pred_service = get_prediction_service()
+        metrics_tracker = MetricsTracker()
+        return pred_service, metrics_tracker
+    except Exception as e:
+        st.error(f"Failed to initialize services: {e}")
+        import traceback
+        st.code(traceback.format_exc())
+        raise e
 
-pred_service, metrics_tracker = init_services()
+try:
+    pred_service, metrics_tracker = init_services()
+except Exception as e:
+    st.error("Critical error during service initialization")
+    st.stop()
 
 def create_forecast_card(symbol: str, prediction_data: Dict) -> None:
     """Create a live forecast card for a symbol."""
     
-    if not prediction_data or 'predictions' not in prediction_data:
-        st.error(f"No predictions available for {symbol}")
+    if not prediction_data:
+        st.error(f"❌ No prediction data available for {symbol}")
+        st.info("Prediction service returned None - check model loading and data availability")
+        return
+        
+    if 'predictions' not in prediction_data:
+        st.error(f"❌ No predictions in data for {symbol}")
+        st.error(f"Available keys: {list(prediction_data.keys())}")
         return
     
     current_price = prediction_data['current_price']
@@ -284,7 +300,12 @@ def create_price_chart(symbol: str, prediction_data: Dict) -> None:
     """Create price chart with predictions and uncertainty bands."""
     
     # Load recent price data
-    from src.data_ingest import load_cached_data
+    import sys
+    import os
+    src_path = os.path.join(os.path.dirname(__file__), 'src')
+    if src_path not in sys.path:
+        sys.path.insert(0, src_path)
+    from data_ingest import load_cached_data
     
     interval = prediction_data.get('interval', '1day')
     df = load_cached_data(symbol, interval)
@@ -452,11 +473,36 @@ def main():
             
         # Get live predictions
         with st.spinner(f"Generating predictions for {selected_symbol}..."):
-            prediction_data = pred_service.get_live_predictions(selected_symbol, fresh_data=fresh_data)
-        
-        if not prediction_data:
-            st.error(f"Failed to generate predictions for {selected_symbol}")
-            st.stop()
+            try:
+                prediction_data = pred_service.get_live_predictions(selected_symbol, fresh_data=fresh_data)
+                
+                if prediction_data is None:
+                    st.error(f"❌ No prediction data returned for {selected_symbol}")
+                    st.info("This could be due to:")
+                    st.info("• Missing trained models for this symbol")
+                    st.info("• Insufficient market data")
+                    st.info("• Feature generation errors")
+                    st.info("• API connection issues")
+                    
+                    # Try to get more detailed error info
+                    health_check = pred_service.health_check()
+                    st.json(health_check)
+                    st.stop()
+                    
+            except Exception as e:
+                st.error(f"❌ Error generating predictions for {selected_symbol}")
+                st.error(f"Error details: {str(e)}")
+                import traceback
+                st.code(traceback.format_exc())
+                st.stop()
+                
+        # Debug info
+        if st.checkbox("Show debug info", key="debug_info"):
+            st.write(f"Prediction data type: {type(prediction_data)}")
+            if prediction_data:
+                st.write(f"Keys in prediction data: {list(prediction_data.keys())}")
+            else:
+                st.write("Prediction data is None")
         
         # Live forecast card
         st.markdown("## 🎯 Live Forecast")

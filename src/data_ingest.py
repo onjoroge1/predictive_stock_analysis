@@ -89,7 +89,10 @@ class TwelveDataClient:
 
 def get_cache_path(symbol: str, interval: str) -> str:
     """Get cache file path for symbol and interval."""
-    return f"data/raw/{symbol}_{interval}.parquet"
+    # Construct absolute path relative to workspace root
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    workspace_root = os.path.dirname(script_dir)
+    return os.path.join(workspace_root, "data", "raw", f"{symbol}_{interval}.parquet")
 
 def load_cached_data(symbol: str, interval: str) -> Optional[pd.DataFrame]:
     """Load cached data if available."""

@@ -14,10 +14,15 @@ import numpy as np
 from typing import Dict, List, Optional, Any
 
 # Add src to path if needed
-if 'src' not in sys.path:
-    sys.path.append('src')
+import sys
+import os
+src_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'src')
+if src_path not in sys.path:
+    sys.path.insert(0, src_path)
 
+import data_ingest
 from data_ingest import sync_symbol, load_cached_data
+import features 
 from features import build_features, FEATURES, load_feature_manifest
 from models_lgbm import LGBMDirectionModel
 from snapshot import PredictionSnapshot, BaselineModels, MetricsTracker
@@ -29,7 +34,12 @@ logger = logging.getLogger(__name__)
 class RealTimePredictionService:
     """Production prediction service with real models and snapshotting."""
     
-    def __init__(self, config_path: str = "config/settings.yaml"):
+    def __init__(self, config_path: str = None):
+        if config_path is None:
+            # Find config relative to workspace root
+            script_dir = os.path.dirname(os.path.abspath(__file__))
+            workspace_root = os.path.dirname(script_dir)
+            config_path = os.path.join(workspace_root, "config", "settings.yaml")
         self.config = self._load_config(config_path)
         self.models = {}
         self.feature_engines = {}
@@ -137,13 +147,17 @@ class RealTimePredictionService:
     def _load_symbol_models(self, symbol: str) -> Optional[Dict]:
         """Load trained models for a specific symbol."""
         
+        # Construct absolute paths relative to workspace root
+        script_dir = os.path.dirname(os.path.abspath(__file__))
+        workspace_root = os.path.dirname(script_dir)
+        
         # Load feature scaler (try per-symbol format first)
-        scaler_path = f"models/scalers/{symbol}_1day_scaler.pkl"
+        scaler_path = os.path.join(workspace_root, "models", "scalers", f"{symbol}_1day_scaler.pkl")
         if not os.path.exists(scaler_path):
             # Fallback to old format
-            scaler_path = f"models/checkpoints/feature_scaler_{symbol}.pkl"
+            scaler_path = os.path.join(workspace_root, "models", "checkpoints", f"feature_scaler_{symbol}.pkl")
             if not os.path.exists(scaler_path):
-                logger.warning(f"No scaler found for {symbol}")
+                logger.warning(f"No scaler found for {symbol} at {scaler_path}")
                 return None
             
         with open(scaler_path, 'rb') as f:
@@ -157,8 +171,8 @@ class RealTimePredictionService:
         
         for h in horizons:
             horizon_name = f'h{h}'
-            model_path = f"models/checkpoints/lgbm_{symbol}_{horizon_name}.txt"
-            conformal_path = f"models/checkpoints/{symbol}_{horizon_name}_conformal.pkl"
+            model_path = os.path.join(workspace_root, "models", "checkpoints", f"lgbm_{symbol}_{horizon_name}.txt")
+            conformal_path = os.path.join(workspace_root, "models", "checkpoints", f"{symbol}_{horizon_name}_conformal.pkl")
             
             if os.path.exists(model_path):
                 lgbm_model.load_model(horizon_name, model_path)
@@ -372,7 +386,6 @@ class RealTimePredictionService:
                 predictions[horizon] = None
         
         # Calculate regime from recent data - get fresh data
-        from src.data_ingest import load_cached_data
         df_recent = load_cached_data(symbol, self.config['data']['interval'])
         
         if df_recent is None or len(df_recent) < 20:

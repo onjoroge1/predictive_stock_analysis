@@ -16,13 +16,13 @@ def uncertainty_penalty(bandw_norm: float):
 def consensus_decision(symbol: str, ctx: Dict[str, Any]) -> Dict[str, Any]:
     """Generate consensus trading decision from model + LLM analysis."""
     try:
-        # Unpack context
-        model = ctx["model"]
-        health = ctx["health"]  
-        regime = ctx["regime"]
-        flags = ctx["flags"]
-        llm = ctx["llm"]
-        price = ctx["price"]
+        # Unpack context with defensive defaults
+        model = ctx.get("model") or {}
+        health = ctx.get("health") or {}
+        regime = ctx.get("regime") or {}
+        flags = ctx.get("flags") or {}
+        llm = ctx.get("llm") or {}
+        price = ctx.get("price") or {}
         
         p_up = model["p_up_h10"]
         y_ens = model["y_ens_ret_h10"] 

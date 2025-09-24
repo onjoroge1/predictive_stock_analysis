@@ -153,6 +153,8 @@ class DecisionEngine:
     
     def _extract_flags(self, model_data: Dict) -> Dict[str, Any]:
         """Extract event flags."""
+        if not model_data:
+            return {"earnings_window": False, "gap_open_pct": 0.0}
         return {
             "earnings_window": earnings_window_flag(model_data.get("earn_in_days")),
             "gap_open_pct": model_data.get("gap_open_pct", 0.0)
@@ -160,6 +162,8 @@ class DecisionEngine:
     
     def _extract_health_metrics(self, model_data: Dict) -> Dict[str, float]:
         """Extract model health metrics."""
+        if not model_data:
+            return {"coverage_h10": 0.8, "mae_model_h10": 0.025, "mae_flat_h10": 0.030, "mae_slope_h10": 0.032}
         return {
             "coverage_h10": model_data.get("coverage_h10", 0.8),
             "mae_model_h10": model_data.get("mae_model_h10", 0.025),
@@ -169,6 +173,8 @@ class DecisionEngine:
     
     def _extract_price_context(self, model_data: Dict) -> Dict[str, Any]:
         """Extract price context for LLM."""
+        if not model_data:
+            return {"close": 100.0, "earn_in_days": None, "gap_open_pct": 0.0, "atr_pct_14": 0.025}
         return {
             "close": model_data.get("close", 100.0),
             "earn_in_days": model_data.get("earn_in_days", None),
