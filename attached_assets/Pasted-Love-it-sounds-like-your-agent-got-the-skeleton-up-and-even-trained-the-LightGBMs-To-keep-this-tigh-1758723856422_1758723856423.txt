@@ -1,0 +1,129 @@
+Love it—sounds like your agent got the skeleton up and even trained the LightGBMs. To keep this tight and actually useful, here’s a prioritized “do-this-next” plan that makes the app both predictive and trustworthy, plus exact tasks your Replit agent can execute.
+
+1) Show real predictions now (tight feedback loop)
+
+Goal: prove end-to-end value before adding complexity.
+	•	Dashboard panel: add a “Live Forecast” card per symbol with:
+	•	Latest close, predicted Δ@5/10/20, probs(up), band width (p90–p10), regime tag.
+	•	Rolling MAE / Directional Hit / Coverage (lookback 250 bars) per horizon.
+	•	Artifacts contract: write one file per symbol
+
+/artifacts/{SYMBOL}_{INTERVAL}_forecast.json
+/artifacts/{SYMBOL}_{INTERVAL}_metrics.csv
+
+and a small schema version in each JSON: "schema":"v1".
+
+	•	Acceptance criteria (AC):
+	•	Dashboard refreshes each TF with non-empty predictions.
+	•	Metrics compute from snapshotted past predictions (no repaint).
+
+2) Lock in non-repainting evaluation (critical)
+
+Right now it’s easy to “look good.” Make it provable.
+	•	In serve.py, at each bar close:
+	•	Append a row to /artifacts/preds_log_{SYMBOL}.csv with:
+t, close_t, pred_h5, pred_h10, pred_h20, p_up_h*, band_p10_h*, band_p90_h*.
+	•	A separate cron task computes realized outcomes once we have t+h:
+	•	Fills realized_h*, error = realized - pred.
+	•	Updates rolling MAE, hit-rate, coverage → /artifacts/metrics.csv.
+	•	AC: Historical charts in Streamlit show that MAE/hit/coverage move only forward in time. No changes if you re-run.
+
+3) Baselines + guardrails (sanity check)
+	•	Implement baselines:
+	•	Flat (last close), Last-slope (LR over last 20 bars).
+	•	On the dashboard, show delta vs. baseline for each metric:
+	•	Example: MAE@10: model 0.34 (flat 0.39, slope 0.37) → +13% vs flat.
+	•	Ship rule: if any horizon underperforms both baselines over the last 1k bars, flag in red and suppress “trade” signals.
+
+4) Probability calibration & thresholds (for decisions)
+	•	You already planned Isotonic calibration for LightGBM—ensure it’s per horizon and out-of-fold.
+	•	Pick thresholds by maximizing F1 (or expected value if you have a basic P&L model).
+	•	Start: trigger long if p_up_h10 ≥ 0.62 and band width normalized by price < 1.2× median (avoid chop).
+	•	Show calibration curve + Brier score per horizon in a “Model Health” tab.
+
+5) Conformal prediction bands (debugged and visible)
+	•	Implement split conformal on residuals of your final regressor (TCN or ensemble).
+	•	Emit p10/p50/p90 arrays for each horizon.
+	•	Coverage gauge: “Target 80% band → last 250 bars coverage 0.79–0.83”.
+	•	If coverage drifts < target−5pp, auto-widen (quantile smoothing) and raise a yellow alert.
+
+6) Ensemble (simple, effective, fast)
+	•	Start with a stacked model:
+	•	Inputs = [TCN_pred_h, LGBM_cond_mean_h, slope_extrap_h, baseline_flat_h]
+	•	Stacker = ridge or LightGBM (regression) trained out-of-fold.
+	•	Weight horizons by recent fold performance (e.g., lower MAE → higher weight).
+	•	AC: ensemble beats each member on MAE and hit-rate across ≥2 of 3 horizons.
+
+7) Regime detection (keeps you out of trouble)
+	•	Volatility: ATR% quantiles → low / med / high.
+	•	Trend: LR slope & R² → up / down / chop.
+	•	Optional: 2-state HMM on returns for calm vs. turbulent.
+	•	Condition thresholds: require stronger p(up) in high-vol; scale band width by regime.
+	•	Show a tiny regime badge on each forecast card.
+
+8) Training/runtime hardening
+	•	Walk-forward:
+	•	Min train bars: 4k; fold length: ~2k; refit every 200–500 bars.
+	•	Persist scalers + model artifacts per fold with a manifest that stores config hash + git SHA.
+	•	TCN timeouts on Replit: shrink channels and kernel_size, use early stopping on validation MAE, and float32; optionally train TCNs offline and upload checkpoints.
+	•	Drift monitoring:
+	•	Data drift: PSI on top 10 features (warn > 0.2).
+	•	Error drift: rolling MAE vs. 90-day median (warn if +2σ).
+
+9) Twelve Data specifics (to avoid pain)
+	•	Free tier limits: batch pulls and cache aggressively (parquet).
+	•	Normalize to US/Eastern on bar close; de-dup timestamps.
+	•	Retries with jitter; if quota hit, degrade to baselines + last trained models and badge the UI “degraded”.
+
+10) Streamlit UX upgrades (fast wins)
+	•	Three tabs: Live, Backtest, Health.
+	•	Live: price chart with pred path + p10/p50/p90 shaded; cards with probs and band width.
+	•	Backtest: metric tiles + small multiples of error distributions per horizon.
+	•	Health: calibration curves, coverage gauge, drift indicators, model versions.
+
+⸻
+
+Concrete agent tasks (copy/paste to Replit AI)
+	1.	Pred snapshotting
+	•	Add /artifacts/preds_log_{SYMBOL}.csv append at every bar close with pred + bands + probs.
+	•	Add fill_realized.py to backfill realized outcomes and compute errors once t+h arrives.
+	2.	Metrics
+	•	Implement compute_metrics.py to update rolling MAE, hit-rate, coverage and write /artifacts/metrics.csv.
+	•	Update Streamlit to chart these over time.
+	3.	Baselines
+	•	Add baselines.py (flat, last-slope) and integrate into serve & metrics.
+	•	Display baseline comparisons on dashboard.
+	4.	Calibration
+	•	Train isotonic per horizon during walk-forward folds; persist calibrators.
+	•	Apply in serve.py; add Brier score + reliability plot in Health.
+	5.	Conformal
+	•	Implement conformal.py (split conformal per horizon).
+	•	Emit p10/p50/p90 arrays; compute rolling coverage; show gauge.
+	6.	Ensemble
+	•	Add ensemble.py (stacker training OOF; predict at serve).
+	•	Persist stacker; add to manifest; compare metrics before/after.
+	7.	Regime
+	•	Add regime.py (ATR% quantiles, slope/R², optional HMM).
+	•	Condition alert thresholds & band scaling; display regime badge.
+	8.	Runtime & config
+	•	Add manifest.json with model versions, config hash, and git SHA.
+	•	Add CLI:
+	•	python -m src.train --symbol AAPL --interval 5min
+	•	python -m src.serve --symbols AAPL,MSFT --interval 5min
+	•	python -m src.backtest --symbol AAPL --interval 5min
+	•	python -m src.compute_metrics --symbol AAPL
+	•	Add tests/ for leakage checks (labels not overlapping, scaler fit only on train).
+
+⸻
+
+When to add Pine / TradingView
+	•	Keep Pine as display-only if you need alerts inside TV (mirroring JSON visually is awkward since TV can’t read files). For full fidelity, your Streamlit (or a Next.js page with Lightweight Charts) should be the primary view.
+
+⸻
+
+Quick decision for you
+	•	If you want immediate value: I’d show predictions now (Section 1–2) and add baselines (Section 3). That gives you real, demo-able outcomes and honest metrics within the hour.
+	•	Then do calibration + conformal (Sections 4–5) to make it safe to act on.
+	•	After that, ensemble + regime (Sections 6–7) for the performance bump.
+
+If you paste your symbol list + interval targets (e.g., AAPL, MSFT, SPY @ 5min), I’ll tailor the thresholds and default horizons to fit your flow.
