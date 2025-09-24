@@ -51,26 +51,37 @@ def align_timezone(df: pd.DataFrame, tz: str = "America/New_York") -> pd.DataFra
     """Align dataframe timezone to specified timezone."""
     target_tz = pytz.timezone(tz)
     
-    if df.index.tz is None:
+    # Check if index is timezone-aware
+    if hasattr(df.index, 'tz') and df.index.tz is None:
+        df.index = df.index.tz_localize('UTC')
+    elif not hasattr(df.index, 'tz'):
+        # Convert to DatetimeIndex if needed
+        df.index = pd.to_datetime(df.index)
         df.index = df.index.tz_localize('UTC')
     
-    df.index = df.index.tz_convert(target_tz)
+    if hasattr(df.index, 'tz_convert'):
+        df.index = df.index.tz_convert(target_tz)
     return df
 
 def get_market_hours_mask(df: pd.DataFrame, tz: str = "America/New_York") -> pd.Series:
     """Get mask for market hours (9:30 AM - 4:00 PM ET)."""
     df = align_timezone(df, tz)
-    time = df.index.time
-    return (time >= pd.Timestamp('09:30:00').time()) & (time <= pd.Timestamp('16:00:00').time())
+    if hasattr(df.index, 'time'):
+        time = df.index.time
+        return (time >= pd.Timestamp('09:30:00').time()) & (time <= pd.Timestamp('16:00:00').time())
+    else:
+        # Fallback for non-datetime indexes
+        return pd.Series([True] * len(df), index=df.index)
 
 def forward_fill_missing(df: pd.DataFrame, freq: str = "5min") -> pd.DataFrame:
     """Forward fill missing timestamps within market hours."""
     # Create complete time range
+    tz_info = getattr(df.index, 'tz', None)
     full_range = pd.date_range(
         start=df.index.min(),
         end=df.index.max(),
         freq=freq,
-        tz=df.index.tz
+        tz=tz_info
     )
     
     # Reindex and forward fill

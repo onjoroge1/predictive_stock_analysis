@@ -191,8 +191,8 @@ def get_label_stats(labels_df: pd.DataFrame) -> dict:
             value_counts = labels_df[col].value_counts()
             total = len(labels_df[col].dropna())
             stats[col] = {
-                'class_0_pct': value_counts.get(0, 0) / total,
-                'class_1_pct': value_counts.get(1, 0) / total,
+                'class_0_pct': value_counts.get(0, 0) / total if total > 0 else 0.0,
+                'class_1_pct': value_counts.get(1, 0) / total if total > 0 else 0.0,
                 'total_samples': total
             }
     

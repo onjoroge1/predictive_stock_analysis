@@ -42,7 +42,10 @@ class TwelveDataClient:
         }
         
         if end_date:
-            params['end_date'] = end_date
+            if hasattr(end_date, 'strftime'):
+                params['end_date'] = end_date.strftime('%Y-%m-%d')
+            else:
+                params['end_date'] = end_date
             
         try:
             response = requests.get(f"{self.base_url}/time_series", params=params, timeout=30)
@@ -124,11 +127,16 @@ def sync_symbol(symbol: str, interval: str, lookback_days: int,
     if cached_df is not None and not cached_df.empty:
         # Get only new data since last cached timestamp
         last_cached = cached_df.index.max()
-        if last_cached.tz is None:
+        if hasattr(last_cached, 'tz') and last_cached.tz is None:
             last_cached = last_cached.tz_localize('UTC')
+        elif not hasattr(last_cached, 'tz'):
+            last_cached = pd.Timestamp(last_cached).tz_localize('UTC')
         
         # Start from day after last cached data
-        start_date = max(start_date, last_cached.tz_convert('UTC').replace(tzinfo=None) + timedelta(days=1))
+        if hasattr(last_cached, 'tz_convert'):
+            start_date = max(start_date, last_cached.tz_convert('UTC').replace(tzinfo=None) + timedelta(days=1))
+        else:
+            start_date = max(start_date, last_cached.replace(tzinfo=None) + timedelta(days=1))
     
     # Don't fetch if start_date is in the future
     if start_date >= end_date:

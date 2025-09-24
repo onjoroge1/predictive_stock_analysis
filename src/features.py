@@ -84,7 +84,7 @@ class FeatureEngine:
         rs = avg_gain / avg_loss
         rsi = 100 - (100 / (1 + rs))
         
-        return rsi
+        return pd.Series(rsi, index=df.index, name='rsi')
     
     def calculate_macd(self, df: pd.DataFrame, fast: int = 12, slow: int = 26, signal: int = 9) -> pd.DataFrame:
         """Calculate MACD indicator."""
@@ -165,7 +165,10 @@ class FeatureEngine:
         
         # Daily VWAP (reset each day)
         df_copy = df.copy()
-        df_copy['date'] = df_copy.index.date
+        if hasattr(df_copy.index, 'date'):
+            df_copy['date'] = df_copy.index.date
+        else:
+            df_copy['date'] = pd.to_datetime(df_copy.index).date
         
         daily_vwap = df_copy.groupby('date').apply(
             lambda x: ((x['high'] + x['low'] + x['close']) / 3 * x['volume']).cumsum() / x['volume'].cumsum()
@@ -307,7 +310,8 @@ class FeatureEngine:
         all_features = all_features.replace([np.inf, -np.inf], np.nan)
         
         # Drop rows with too many NaN values
-        all_features = all_features.dropna(thresh=len(all_features.columns) * 0.5)
+        thresh_value = int(len(all_features.columns) * 0.5)
+        all_features = all_features.dropna(thresh=thresh_value)
         
         logger.info(f"Built {all_features.shape[1]} features for {len(all_features)} samples")
         
