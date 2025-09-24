@@ -262,27 +262,34 @@ class RealTimePredictionService:
                 logger.error(f"Error generating prediction for {symbol} {horizon}: {e}")
                 predictions[horizon] = None
         
-        # Calculate regime from recent data
-        recent_prices = df_recent['close'].tail(20)
-        returns = recent_prices.pct_change().dropna()
+        # Calculate regime from recent data - get fresh data
+        from src.data_ingest import load_cached_data
+        df_recent = load_cached_data(symbol, self.config['data']['interval'])
         
-        # Calculate ATR percentage 
-        high_low = df_recent['high'] - df_recent['low']
-        high_close = abs(df_recent['high'] - df_recent['close'].shift(1))
-        low_close = abs(df_recent['low'] - df_recent['close'].shift(1))
-        true_range = pd.concat([high_low, high_close, low_close], axis=1).max(axis=1)
-        atr_pct = true_range.tail(14).mean() / current_price
+        if df_recent is None or len(df_recent) < 20:
+            # Fallback regime if insufficient data
+            regime = {'vol': 'med', 'trend': 'chop', 'r2': 0.0}
+        else:
+            recent_prices = df_recent['close'].tail(20)
+            returns = recent_prices.pct_change().dropna()
+            
+            # Calculate ATR percentage 
+            high_low = df_recent['high'] - df_recent['low']
+            high_close = abs(df_recent['high'] - df_recent['close'].shift(1))
+            low_close = abs(df_recent['low'] - df_recent['close'].shift(1))
+            true_range = pd.concat([high_low, high_close, low_close], axis=1).max(axis=1)
+            atr_pct = true_range.tail(14).mean() / current_price
         
-        # Linear regression for trend
-        x = np.arange(len(recent_prices))
-        slope, intercept = np.polyfit(x, recent_prices, 1)
-        r2 = np.corrcoef(x, recent_prices)[0, 1] ** 2
-        
-        regime = {
-            'vol': 'high' if atr_pct > 0.03 else ('low' if atr_pct < 0.015 else 'med'),
-            'trend': 'up' if slope > 0 and r2 > 0.3 else ('down' if slope < 0 and r2 > 0.3 else 'chop'),
-            'r2': float(r2)
-        }
+            # Linear regression for trend
+            x = np.arange(len(recent_prices))
+            slope, intercept = np.polyfit(x, recent_prices, 1)
+            r2 = np.corrcoef(x, recent_prices)[0, 1] ** 2
+            
+            regime = {
+                'vol': 'high' if atr_pct > 0.03 else ('low' if atr_pct < 0.015 else 'med'),
+                'trend': 'up' if slope > 0 and r2 > 0.3 else ('down' if slope < 0 and r2 > 0.3 else 'chop'),
+                'r2': float(r2)
+            }
         
         predictions['regime'] = regime
         predictions['band_width_norm_h10'] = predictions.get('h10', {}).get('band_width_norm', 0.05)
