@@ -1,0 +1,315 @@
+Fire plan for your Replit AI agent. I’ll assume you meant Twelve Data (stock/FX/crypto API) not Twelve Labs (video AI). If that’s wrong, say the word and I’ll pivot.
+
+High-level goals
+	•	Python “brain”: fetch+cache OHLCV from Twelve Data, build features, train/validate models, produce multi-horizon forecasts + uncertainty with proper walk-forward evaluation, and emit a compact JSON the Pine script (or your app) can read.
+	•	Models: LightGBM (direction) + TCN (path regression) + naïve baselines. Calibrate probabilities; use conformal prediction for bands.
+	•	Outputs: /artifacts/forecast.json every bar + rolling metrics; optional CSVs for audit.
+	•	No repainting: snapshot predictions at bar close and grade later.
+
+⸻
+
+0) Project scaffold (Replit)
+
+Repo layout
+
+/app
+  /config
+    settings.yaml
+  /data
+    raw/               # raw API pulls (parquet)
+    proc/              # feature matrices (parquet)
+  /models
+    checkpoints/       # TCN .pt, LightGBM .txt
+    scalers/           # feature scalers, label scalers
+  /artifacts
+    forecast.json      # latest live JSON
+    metrics.csv        # rolling MAE/hit/coverage
+  /src
+    data_ingest.py
+    features.py
+    labels.py
+    models_tcn.py
+    models_lgbm.py
+    conformal.py
+    backtest.py
+    serve.py           # live loop / cron entry
+    utils.py
+  /pine
+    ThreeStep_Forecast_Overlay.pine   # optional display-only script
+requirements.txt
+README.md
+.env.example
+
+requirements.txt
+
+pandas>=2.2
+numpy>=1.26
+pyarrow
+requests
+scikit-learn>=1.4
+lightgbm>=4.0
+torch>=2.2
+optuna>=3.6
+tqdm
+pyyaml
+
+Environment vars (.env)
+
+TWELVE_DATA_API_KEY=...
+SYMBOLS=AAPL,MSFT,SPY
+INTERVAL=5min
+TZ=America/New_York
+
+config/settings.yaml
+
+data:
+  interval: "5min"
+  history_days: 365
+  cache: true
+  tz: "America/New_York"
+labels:
+  horizons: [5, 10, 20]        # bars ahead
+  target: "future_return"      # "future_price" or "future_return"
+features:
+  window: 128
+  include:
+    - returns
+    - lr_slope_r2
+    - rsi
+    - macd
+    - boll_bw
+    - signed_money_flow
+    - vwap_dev
+    - atr_pct
+    - realized_vol
+    - market_beta
+model:
+  tcn:
+    channels: [32, 64, 64]
+    kernel_size: 5
+    dropout: 0.1
+  lgbm:
+    n_estimators: 600
+    learning_rate: 0.03
+    max_depth: -1
+    subsample: 0.8
+backtest:
+  split: "walk_forward"
+  fold_length_bars: 2000
+  refit_every_bars: 200
+  min_train_bars: 4000
+conformal:
+  method: "split"
+  calibration_window_bars: 2500
+  quantiles: [0.1, 0.5, 0.9]
+serve:
+  refresh_seconds: 60
+  write_json: true
+
+
+⸻
+
+1) Data ingest (Twelve Data)
+
+Agent tasks
+	•	Implement data_ingest.py to pull OHLCV for each symbol with retries + backoff.
+	•	Normalize timezone to America/New_York; forward-fill missing timestamps within market hours.
+	•	Cache all pulls to /data/raw/{symbol}_{interval}.parquet.
+	•	Simple rate-limit guard.
+
+Function sketch
+
+def fetch_ohlcv(symbol, interval, start_date, api_key) -> pd.DataFrame: ...
+def sync_symbol(symbol, interval, lookback_days, api_key, tz) -> pd.DataFrame: ...
+
+
+⸻
+
+2) Labels
+
+We’ll predict multi-horizon:
+	•	Regression: future price delta or % return at h bars (close[t+h] - close[t]).
+	•	Classification: direction 1{future_return>0} for LightGBM.
+
+labels.py:
+
+def make_labels(df, horizons: list[str|int], mode="future_return"):
+    # Returns columns: y_reg_h5, y_reg_h10, y_reg_h20, and y_cls_h5 etc.
+
+
+⸻
+
+3) Features
+
+features.py builds a tabular frame per timestamp; also a sequence tensor for TCN.
+
+Include:
+	•	Returns: log returns (1, 3, 5, 10 bars), cum returns over windows.
+	•	LR slope & R² (trend proxy) over 20/50 bars.
+	•	RSI(14), MACD(12,26,9) parts, Bollinger band width.
+	•	Signed money flow: Δclose * volume (and rolling sums/means).
+	•	VWAP deviation (rolling intraday or anchored per session).
+	•	ATR% and realized volatility (stdev of returns).
+	•	Market beta to SPY over 60 bars (if symbol ≠ SPY).
+
+Also produce a z-scaler (fit on train only; persist in /models/scalers).
+
+def build_features(df) -> pd.DataFrame: ...
+def build_sequences(df_feat, window: int) -> (X_seq, y_seq_dict): ...
+
+
+⸻
+
+4) Models
+
+4a) LightGBM (direction)
+	•	Train separate binary models per horizon (h=5,10,20) to predict P(up).
+	•	Use class weights for imbalance; early stopping via time-series CV.
+	•	Persist models to /models/checkpoints/lgbm_{symbol}_h{h}.txt.
+
+models_lgbm.py
+
+def train_lgbm(X_train, y_train, X_valid, y_valid, params) -> Booster: ...
+def predict_proba(model, X) -> np.ndarray: ...
+
+4b) TCN (path regression)
+	•	Input: rolling window length W=128, features as channels.
+	•	Output: vector of length h (e.g., predict cumulative Δ for 5/10/20 together or train per-h model).
+	•	Loss: Huber (smooth L1).
+	•	Optimizer: Adam, scheduler with plateau.
+	•	Save PyTorch state_dict per symbol/horizon.
+
+models_tcn.py
+
+class TCNRegressor(nn.Module): ...
+def train_tcn(X_seq, y_vec, config) -> TCNRegressor: ...
+def infer_tcn(model, x_last_seq) -> np.ndarray: ...
+
+4c) Baselines
+	•	Flat: future = last close.
+	•	Last slope: linear regression extrapolation over 20 bars.
+
+⸻
+
+5) Calibration & Uncertainty
+
+5a) Probability calibration (classification)
+	•	Isotonic on validation folds for each horizon (sklearn).
+	•	Persist calibrators; apply to P(up).
+
+5b) Conformal prediction (regression)
+	•	Split conformal on residuals of the TCN (or a stacked ensemble).
+	•	For each horizon h, compute nonconformity scores on a calibration window (rolling).
+	•	Produce P10/P50/P90 bands (or symmetric p) with empirical quantiles.
+
+conformal.py
+
+def fit_split_conformal(y_true, y_pred, alphas=[0.1, 0.9]): ...
+def predict_intervals(y_pred, scores): ...
+
+
+⸻
+
+6) Walk-forward backtest (no leakage)
+	•	Sliding window:
+	•	Train on [t0..t1], validate on [t1..t2], test on [t2..t3]
+	•	Refit every refit_every_bars
+	•	Metrics per horizon:
+	•	MAE / RMSE for regression
+	•	Directional accuracy for sign(pred) vs sign(real)
+	•	Coverage: % of realized inside bands
+	•	Calibration curve (Brier score) for class probs
+	•	Save a long-form metrics.csv in /artifacts.
+
+backtest.py
+
+def walk_forward(df, cfg) -> pd.DataFrame: ...
+
+
+⸻
+
+7) Live “serve” loop
+	•	On each minute (or TF boundary):
+	1.	Sync latest bars from Twelve Data.
+	2.	Rebuild last W window features; scale with stored scaler.
+	3.	Infer: TCN path + LightGBM probs for each horizon.
+	4.	Apply conformal bands & probability calibration.
+	5.	Emit /artifacts/forecast.json:
+
+{
+  "timestamp": "2025-09-24T14:30:00-04:00",
+  "symbol": "AAPL",
+  "interval": "5min",
+  "horizons": [5,10,20],
+  "pred_path": {"5":[149.22,149.18,149.30,149.44,149.55], "10":[...], "20":[...]},
+  "bands": {
+    "5":{"p10":[...],"p50":[...],"p90":[...]},
+    "10":{"p10":[...],"p50":[...],"p90":[...]},
+    "20":{"p10":[...],"p50":[...],"p90":[...]}
+  },
+  "probs": {"5_up":0.64,"10_up":0.61,"20_up":0.58},
+  "regime": {"vol":"med","trend":"up","r2":0.71},
+  "metrics": {"mae":{"5":0.17,"10":0.34,"20":0.61},"hit":{"5":0.58,"10":0.55,"20":0.53},"coverage":{"5":0.88,"10":0.86,"20":0.84}}
+}
+
+serve.py
+
+def run_once(symbol): ...
+if __name__ == "__main__":
+    while True:
+        for sym in symbols: run_once(sym)
+        time.sleep(cfg.serve.refresh_seconds)
+
+
+⸻
+
+8) Pine “display-only” (optional)
+
+A simple Pine overlay that reads nothing external (TradingView limitation) but visually mimics your JSON by:
+	•	Drawing a projected polyline for the next h bars (using your local approximation when Python isn’t connected).
+	•	Drawing uncertainty bands from the residual σ.
+	•	Showing a table with rolling metrics (passed via Pine inputs manually or via your web app chart).
+
+(If you host your own chart with Lightweight Charts, you can draw the exact JSON.)
+
+⸻
+
+9) Testing & guardrails
+	•	Unit tests for: feature shapes, windowing alignment, label leakage checks, scaler persistence.
+	•	NaN/inf scrubbing before model calls; assert no overlap between train/valid/test time windows.
+	•	Version your artifacts: include git SHA + config hash in /artifacts/manifest.json.
+
+⸻
+
+10) Agent task list (copy-paste to Replit AI)
+	1.	Scaffold repo exactly as above.
+	2.	Add requirements.txt, .env.example, README.md, config/settings.yaml.
+	3.	Implement data_ingest.py with Twelve Data pulls, caching to parquet, NY timezone normalization.
+	4.	Implement labels.py for multi-horizon returns & direction labels.
+	5.	Implement features.py (tabular + sequence tensors, scaler persistence).
+	6.	Implement LightGBM in models_lgbm.py (train, predict, save/load).
+	7.	Implement TCN in models_tcn.py (PyTorch; train/infer; save/load).
+	8.	Implement conformal intervals in conformal.py (split conformal per horizon).
+	9.	Implement walk-forward in backtest.py (metrics: MAE, RMSE, hit, coverage, Brier).
+	10.	Implement serve loop in serve.py that syncs data, rebuilds last window, predicts, applies calibration & bands, writes /artifacts/forecast.json, and appends /artifacts/metrics.csv.
+	11.	Provide CLI entrypoints:
+	•	python -m src.backtest --symbol AAPL --interval 5min
+	•	python -m src.serve --symbol AAPL --interval 5min
+	12.	Add logging with INFO/DEBUG and rotating file handler.
+	13.	Add a minimal Pine script in /pine/ that draws a forward polyline & ±σ bands for quick visualization when testing inside TradingView (uses on-chart approximation).
+	14.	Write the README with: setup, env vars, how to backtest, how to run live, how to interpret metrics, and how to consume forecast.json in your app.
+
+⸻
+
+Notes for the agent
+	•	Align all timestamps to the bar close (exchange time → NY).
+	•	No leakage: when building labels/targets at horizon h, mask features that include future info beyond t.
+	•	Calibrate per horizon; do not reuse calibrators across symbols.
+	•	Use Optuna (optional) to tune LightGBM on first fold; fix params for later folds to avoid overfitting via peeking.
+	•	For TCN stability, standardize each feature channel; clip extreme returns (e.g., 3–5σ).
+	•	Keep a naïve baseline and refuse to ship if the ensemble can’t beat it over the last N folds.
+	•	Emit a compact status line to STDOUT each cycle with symbol, time, p(up), slope, and band width.
+
+⸻
+
+If you want, I can also drop in starter code stubs for each module so your Replit agent just fills in the blanks.
