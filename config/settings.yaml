@@ -1,0 +1,49 @@
+data:
+  interval: "5min"
+  history_days: 365
+  cache: true
+  tz: "America/New_York"
+
+labels:
+  horizons: [5, 10, 20]        # bars ahead
+  target: "future_return"      # "future_price" or "future_return"
+
+features:
+  window: 128
+  include:
+    - returns
+    - lr_slope_r2
+    - rsi
+    - macd
+    - boll_bw
+    - signed_money_flow
+    - vwap_dev
+    - atr_pct
+    - realized_vol
+    - market_beta
+
+model:
+  tcn:
+    channels: [32, 64, 64]
+    kernel_size: 5
+    dropout: 0.1
+  lgbm:
+    n_estimators: 600
+    learning_rate: 0.03
+    max_depth: -1
+    subsample: 0.8
+
+backtest:
+  split: "walk_forward"
+  fold_length_bars: 2000
+  refit_every_bars: 200
+  min_train_bars: 4000
+
+conformal:
+  method: "split"
+  calibration_window_bars: 2500
+  quantiles: [0.1, 0.5, 0.9]
+
+serve:
+  refresh_seconds: 60
+  write_json: true
