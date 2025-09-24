@@ -18,7 +18,7 @@ if 'src' not in sys.path:
     sys.path.append('src')
 
 from data_ingest import sync_symbol, load_cached_data
-from features import FeatureEngine, build_sequences, FEATURES, load_feature_manifest
+from features import build_features, FEATURES, load_feature_manifest
 from models_lgbm import LGBMDirectionModel
 from snapshot import PredictionSnapshot, BaselineModels, MetricsTracker
 from conformal import MultiQuantileConformalPredictor
@@ -218,9 +218,8 @@ class RealTimePredictionService:
             current_price = float(df_recent['close'].iloc[-1])
             current_time = df_recent.index[-1]
             
-            # Build features
-            feature_engine = FeatureEngine(self.config['features'])
-            features_df = feature_engine.build_features(df_recent)
+            # Build features using new standardized function
+            features_df = build_features(df_recent)
             
             if features_df.empty:
                 logger.error(f"Failed to build features for {symbol}")

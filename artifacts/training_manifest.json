@@ -1,9 +1,9 @@
 {
-  "timestamp": "2025-09-24T16:27:42.445326",
+  "timestamp": "2025-09-24T16:46:10.565630",
   "interval": "1day",
-  "symbols_trained": 0,
+  "symbols_trained": 1,
   "symbols_total": 1,
   "results": {
-    "AAPL": false
+    "AAPL": true
   }
 }

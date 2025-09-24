@@ -11,12 +11,14 @@ logger = logging.getLogger(__name__)
 
 # STANDARDIZED FEATURES - Single source of truth for training/serving alignment
 FEATURES = [
-    "ret_1", "ret_3", "ret_5", "ret_10", "ret_20",
-    "lr_slope_20", "lr_r2_20", "lr_slope_50", "lr_r2_50", 
-    "rsi_14", "macd", "macd_signal", "boll_bw",
-    "signed_money_flow_5", "signed_money_flow_20",
-    "vwap_dev", "atr_pct_14", "realized_vol_20",
-    "dow_0", "dow_1", "dow_2", "dow_3", "dow_4"
+    "ret_1","ret_3","ret_5","ret_10","ret_20",
+    "lr_slope_20","lr_r2_20","lr_slope_50","lr_r2_50",
+    "rsi_14","macd","macd_signal","boll_bw",
+    "signed_money_flow_5","signed_money_flow_20",
+    "vwap_dev","atr_pct_14","realized_vol_20",
+    "beta_spy_60","beta_sector_60",
+    "dow_0","dow_1","dow_2","dow_3","dow_4",
+    "earnings_pre3","earnings_post3"
 ]
 
 def save_feature_manifest(path: str, features: List[str]):
@@ -35,6 +37,148 @@ def load_feature_manifest(path: str) -> dict:
     """Load feature manifest."""
     with open(path, 'rb') as f:
         return pickle.load(f)
+
+def _linreg_features(series: pd.Series, window: int):
+    # y = a + b*x on window; x = 0..window-1
+    x = np.arange(window)
+    def _fit(y):
+        if np.any(pd.isna(y)): return pd.Series([np.nan, np.nan])
+        xm = x.mean(); ym = y.mean()
+        cov = ((x - xm)*(y - ym)).sum()
+        var = ((x - xm)**2).sum()
+        b = cov / var if var != 0 else 0.0
+        a = ym - b*xm
+        yhat = a + b*x
+        ss_tot = ((y - ym)**2).sum()
+        ss_res = ((y - yhat)**2).sum()
+        r2 = 1 - (ss_res/ss_tot) if ss_tot != 0 else 0.0
+        return pd.Series([b, r2])
+    out = series.rolling(window, min_periods=window).apply(
+        lambda idx: 0, raw=False)  # placeholder to get index aligned
+    df_lr = series.rolling(window, min_periods=window)\
+                  .apply(lambda _: 0.0)  # we won't use this value
+    # Compute with custom loop for clarity
+    slopes = pd.Series(np.nan, index=series.index)
+    r2s    = pd.Series(np.nan, index=series.index)
+    vals = series.values
+    for i in range(window-1, len(series)):
+        y = vals[i-window+1:i+1]
+        b, r2 = _fit(y)
+        slopes.iat[i] = b
+        r2s.iat[i]    = r2
+    return slopes, r2s
+
+def _rsi(close: pd.Series, n=14):
+    delta = close.diff()
+    up  = delta.clip(lower=0).rolling(n, min_periods=n).mean()
+    down= (-delta.clip(upper=0)).rolling(n, min_periods=n).mean()
+    rs  = up / (down.replace(0, np.nan))
+    return 100 - (100 / (1 + rs))
+
+def _macd(close: pd.Series, f=12, s=26, sig=9):
+    ema_f = close.ewm(span=f, adjust=False).mean()
+    ema_s = close.ewm(span=s, adjust=False).mean()
+    macd = ema_f - ema_s
+    signal = macd.ewm(span=sig, adjust=False).mean()
+    return macd, signal
+
+def build_features(df: pd.DataFrame,
+                   spy: pd.DataFrame|None=None,
+                   sector: pd.DataFrame|None=None,
+                   earnings_dates: set|None=None) -> pd.DataFrame:
+    X = pd.DataFrame(index=df.index)
+
+    # Returns (simple, not log) for these features; labels use returns too
+    X["ret_1"]  = df["close"].pct_change(1)
+    X["ret_3"]  = df["close"].pct_change(3)
+    X["ret_5"]  = df["close"].pct_change(5)
+    X["ret_10"] = df["close"].pct_change(10)
+    X["ret_20"] = df["close"].pct_change(20)
+
+    # Linear regression slope & R2 over 20/50 (use close)
+    slope20, r2_20 = _linreg_features(df["close"], 20)
+    slope50, r2_50 = _linreg_features(df["close"], 50)
+    X["lr_slope_20"] = slope20
+    X["lr_r2_20"]    = r2_20
+    X["lr_slope_50"] = slope50
+    X["lr_r2_50"]    = r2_50
+
+    # RSI / MACD
+    X["rsi_14"] = _rsi(df["close"], 14)
+    macd, macd_sig = _macd(df["close"])
+    X["macd"] = macd
+    X["macd_signal"] = macd_sig
+
+    # Bollinger bandwidth
+    m = df['close'].rolling(20, min_periods=20).mean()
+    s = df['close'].rolling(20, min_periods=20).std(ddof=0)
+    upper = m + 2*s; lower = m - 2*s
+    X["boll_bw"] = (upper - lower) / m
+
+    # Signed money flow (5, 20)
+    signed_flow = (df['close'] - df['close'].shift(1)) * df['volume']
+    X["signed_money_flow_5"]  = signed_flow.rolling(5,  min_periods=5).sum()
+    X["signed_money_flow_20"] = signed_flow.rolling(20, min_periods=20).sum()
+
+    # VWAP deviation (20d rolling proxy)
+    typ = (df['high'] + df['low'] + df['close']) / 3.0
+    cum_pv = (typ * df['volume']).rolling(20, min_periods=20).sum()
+    cum_v  = df['volume'].rolling(20, min_periods=20).sum()
+    vwap20 = cum_pv / cum_v
+    X["vwap_dev"] = (df['close'] - vwap20) / vwap20
+
+    # ATR% 14
+    hl = df['high'] - df['low']
+    hc = (df['high'] - df['close'].shift(1)).abs()
+    lc = (df['low']  - df['close'].shift(1)).abs()
+    tr = pd.concat([hl, hc, lc], axis=1).max(axis=1)
+    atr14 = tr.rolling(14, min_periods=14).mean()
+    X["atr_pct_14"] = atr14 / df['close']
+
+    # Realized vol 20 (log-return stdev)
+    lret = np.log(df['close']).diff()
+    X["realized_vol_20"] = lret.rolling(20, min_periods=20).std(ddof=0)
+
+    # Betas (vs SPY and sector) over 60d — optional if spy/sector provided
+    def _beta(y, x, w=60):
+        r_y = y.pct_change()
+        r_x = x.pct_change()
+        cov = r_y.rolling(w).cov(r_x)
+        var = r_x.rolling(w).var()
+        return cov / var
+    if spy is not None:
+        X["beta_spy_60"] = _beta(df["close"], spy["close"], 60)
+    else:
+        X["beta_spy_60"] = np.nan
+    if sector is not None:
+        X["beta_sector_60"] = _beta(df["close"], sector["close"], 60)
+    else:
+        X["beta_sector_60"] = np.nan
+
+    # Day-of-week one-hot (Mon=0..Fri=4)
+    dow = X.index.dayofweek
+    for d in range(5):
+        X[f"dow_{d}"] = (dow == d).astype(int)
+
+    # Earnings window flags (±3 trading days)
+    if earnings_dates:
+        E = pd.Series(0, index=X.index, dtype=int)
+        for d in earnings_dates:
+            for k in range(-3, 4):
+                if d in X.index:
+                    idx = X.index.get_loc(d)
+                    j = idx + k
+                    if 0 <= j < len(X.index):
+                        E.iloc[j] = 1
+        X["earnings_pre3"]  = E.shift(0)  # already marks +/-3
+        X["earnings_post3"] = E.shift(0)  # keep same; or split if desired
+    else:
+        X["earnings_pre3"]  = 0
+        X["earnings_post3"] = 0
+
+    # Final ordering + strict column check
+    X = X[FEATURES]
+    return X
 
 class FeatureEngine:
     """Feature engineering class for technical indicators and market features."""

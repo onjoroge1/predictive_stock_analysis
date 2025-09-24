@@ -23,7 +23,7 @@ from conformal import MultiQuantileConformalPredictor
 from data_ingest import load_cached_data
 from models_lgbm import LGBMDirectionModel
 from utils import setup_logging
-from features import FEATURES, save_feature_manifest, FeatureEngine
+from features import FEATURES, save_feature_manifest, build_features
 from labels import make_labels
 
 logger = setup_logging()
@@ -135,10 +135,8 @@ def train_symbol_models(symbol: str, config: dict) -> bool:
             
         logger.info(f"Loaded {len(df)} bars for {symbol}")
         
-        # Create features using FeatureEngine for exact alignment with serving
-        feature_config = {'window': 128}  # Use same config as serving
-        feature_engine = FeatureEngine(feature_config)
-        features_df = feature_engine.build_features(df)
+        # Create features using new build_features for exact alignment with serving
+        features_df = build_features(df)
         
         horizons = [5, 10, 20]
         # Use proper return-based labels from labels.py
