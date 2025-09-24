@@ -18,6 +18,8 @@ from typing import Dict, List, Optional
 # Import our production modules
 from src.prediction_service import get_prediction_service
 from src.snapshot import MetricsTracker
+from src.paths import p_decisions
+import pathlib
 
 # Page config
 st.set_page_config(
@@ -88,6 +90,109 @@ try:
 except Exception as e:
     st.error("Critical error during service initialization")
     st.stop()
+
+def load_decision_bundle(asof: str, symbol: str):
+    """Load DecisionBundle JSON with proper error handling."""
+    try:
+        bundle_path = p_decisions() / f"{asof}_{symbol}.json"
+        if not bundle_path.exists():
+            return None, "no_decision"
+        bundle_data = json.loads(bundle_path.read_text())
+        return bundle_data, "ok"
+    except Exception as e:
+        logging.error(f"Failed to load bundle for {symbol}: {e}")
+        return None, f"json_error:{e}"
+
+def render_decision_bundle_card(bundle: Dict, symbol: str) -> None:
+    """Render prediction card from DecisionBundle with degraded mode handling."""
+    if not bundle:
+        st.error("No prediction data available")
+        return
+        
+    h10 = bundle["horizons"]["10"]
+    decision = bundle["decision"]
+    regime = bundle["regime"]
+    
+    # Check if we have confidence bands
+    has_bands = h10.get("p10_ret") is not None and h10.get("p90_ret") is not None
+    
+    with st.container():
+        col1, col2, col3 = st.columns([2, 1, 1])
+        
+        with col1:
+            st.subheader(f"{symbol} — ${bundle['price_close']:.2f}")
+            st.caption(f"Vol: {regime['vol'].upper()} | Trend: {regime['trend'].upper()}")
+            
+        with col2:
+            if h10.get("p_up"):
+                st.metric("Up Probability", f"{h10['p_up']:.1%}")
+                
+        with col3:
+            st.metric("Decision", f"{decision['decision']} ({decision['size']:.1f}x)")
+            
+        # Show degraded mode warning
+        if not has_bands:
+            st.warning("⚠️ Degraded Mode: Uncertainty bands unavailable — showing median path only")
+            
+        # Show health status
+        health_10 = bundle["health"]["10"]
+        if health_10.get("coverage"):
+            coverage = health_10["coverage"]
+            if coverage >= 0.75:
+                st.success(f"✅ Model Health: Coverage {coverage:.1%}")
+            else:
+                st.warning(f"⚠️ Model Health: Coverage {coverage:.1%} (below target)")
+                
+def create_price_chart_from_bundle(bundle: Dict, symbol: str):
+    """Create price chart from DecisionBundle data."""
+    if not bundle:
+        st.warning("No bundle data for chart")
+        return
+        
+    # Use simple price display for now since we don't have historical data in bundle
+    current_price = bundle["price_close"]
+    h10 = bundle["horizons"]["10"]
+    
+    # Create basic forecast visualization
+    fig = go.Figure()
+    
+    # Current price point
+    fig.add_trace(go.Scatter(
+        x=[0], y=[current_price],
+        mode='markers',
+        marker=dict(size=10, color='blue'),
+        name='Current Price'
+    ))
+    
+    # Prediction at 10d horizon
+    pred_price = current_price * (1 + h10["pred_ret"])
+    fig.add_trace(go.Scatter(
+        x=[10], y=[pred_price],
+        mode='markers',
+        marker=dict(size=8, color='green'),
+        name='10d Prediction'
+    ))
+    
+    # Add uncertainty bands if available
+    if h10.get("p10_ret") and h10.get("p90_ret"):
+        p10_price = current_price * (1 + h10["p10_ret"])
+        p90_price = current_price * (1 + h10["p90_ret"])
+        
+        fig.add_trace(go.Scatter(
+            x=[10, 10], y=[p10_price, p90_price],
+            mode='lines',
+            line=dict(color='lightgray', width=8),
+            name='80% Confidence Band'
+        ))
+    
+    fig.update_layout(
+        title=f"{symbol} Price Forecast",
+        xaxis_title="Days Ahead",
+        yaxis_title="Price ($)",
+        height=400
+    )
+    
+    st.plotly_chart(fig, use_container_width=True)
 
 def create_forecast_card(symbol: str, prediction_data: Dict) -> None:
     """Create a live forecast card for a symbol."""
@@ -197,7 +302,7 @@ def create_forecast_card(symbol: str, prediction_data: Dict) -> None:
         
         with baseline_cols[0]:
             flat_mae = baselines.get('mae_flat_h10', 0.0)
-            model_mae = prediction_data.get('metrics', {}).get('mae_h10', 0.0)
+            model_mae = (prediction_data.get('metrics', {}) if prediction_data else {}).get('mae_h10', 0.0)
             
             if model_mae > 0 and flat_mae > 0:
                 improvement = (flat_mae - model_mae) / flat_mae * 100

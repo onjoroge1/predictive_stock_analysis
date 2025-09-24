@@ -14,6 +14,10 @@ from news_llm import call_llm
 from ensemble import blend_returns, cond_mean_from_lgbm, ensemble_confidence
 from regime import regime_summary, earnings_window_flag, market_stress_indicators, regime_risk_adjustment
 from policy import consensus_decision, save_decision
+from contracts import DecisionBundle, Horizon, ModelHealth, RegimeInfo, Decision, LLMTradeJSON, to_dict
+from paths import p_decisions
+import numpy as np
+import pathlib
 
 logger = logging.getLogger(__name__)
 
@@ -80,16 +84,19 @@ class DecisionEngine:
             logger.info(f"Decision for {symbol}: {decision['decision']} "
                        f"(size: {decision.get('size', 0):.2f})")
             
-            return {
-                "symbol": symbol,
-                "asof": asof,
-                "decision": decision,
-                "context": full_ctx,
-                "ensemble_return": ensemble_ret,
-                "news_count": len(news_items),
-                "llm_direction": llm_result.get("direction", "PASS"),
-                "llm_confidence": llm_result.get("confidence", 0.0)
-            }
+            # 10. Write standardized DecisionBundle
+            bundle_dict = self.write_decision_bundle(
+                asof=asof,
+                symbol=symbol, 
+                interval="1day",
+                m=model_data,
+                y_ens=ensemble_ret,
+                bands_h10=model_data.get("conformal_bands_h10", (0.0, 0.0)),
+                llm_json=llm_result,
+                decision=decision
+            )
+            
+            return bundle_dict
             
         except Exception as e:
             logger.error(f"Decision pipeline failed for {symbol}: {e}")
@@ -181,6 +188,70 @@ class DecisionEngine:
             "gap_open_pct": model_data.get("gap_open_pct", 0.0),
             "atr_pct_14": model_data.get("atr_pct_14", 0.025)
         }
+
+    def write_decision_bundle(self, asof, symbol, interval, m, y_ens, bands_h10, llm_json, decision):
+        """Write standardized DecisionBundle JSON."""
+        # Build per-horizon safely
+        horizons = {}
+        for h in ("5","10","20"):
+            pred = m.get(f"pred_ret_h{h}") if h!="10" else y_ens if y_ens is not None else m.get("pred_ret_h10", 0.0)
+            horizons[h] = Horizon(
+                pred_ret = float(pred or 0.0),
+                p10_ret  = m.get(f"p10_ret_h{h}", bands_h10[0] if h=="10" else None),
+                p50_ret  = m.get(f"p50_ret_h{h}", pred),
+                p90_ret  = m.get(f"p90_ret_h{h}", bands_h10[1] if h=="10" else None),
+                p_up     = m.get(f"p_up_h{h}", None),
+                bandw_norm = m.get(f"bandw_norm_h{h}", m.get("bandw_norm_h10", 1.0))
+            )
+
+        # Health per horizon (may be partially missing)
+        health = {}
+        for h in ("5","10","20"):
+            health[h] = ModelHealth(
+                mae_model = m.get(f"mae_model_h{h}"),
+                mae_flat  = m.get(f"mae_flat_h{h}"),
+                mae_slope = m.get(f"mae_slope_h{h}"),
+                coverage  = m.get(f"coverage_h{h}"),
+                brier     = m.get(f"brier_h{h}")
+            )
+
+        regime = RegimeInfo(
+            vol = m.get("regime_vol","med"),
+            trend = m.get("regime_trend","chop"),
+            r2 = m.get("lr_r2_50"),
+            atr_pct_14 = m.get("atr_pct_14")
+        )
+
+        llm_obj = None
+        if isinstance(llm_json, dict) and llm_json.get("schema","").startswith("llm_trade"):
+            try:
+                llm_obj = LLMTradeJSON(**llm_json)
+            except Exception:
+                logger.warning(f"Failed to parse LLM JSON for {symbol}")
+                llm_obj = None
+
+        bundle = DecisionBundle(
+            schema = "decision_bundle.v1",
+            asof = asof,
+            symbol = symbol,
+            interval = "1day",
+            price_close = float(m.get("close", 100.0)),
+            horizons = horizons,
+            health = health,
+            regime = regime,
+            llm = llm_obj,
+            decision = Decision(**decision)
+        ).validate_or_fix()
+
+        # Ensure directories exist
+        p_decisions().mkdir(parents=True, exist_ok=True)
+        outp = p_decisions() / f"{asof}_{symbol}.json"
+        
+        bundle_dict = to_dict(bundle)
+        outp.write_text(json.dumps(bundle_dict, ensure_ascii=False, indent=2))
+        logger.info(f"Wrote DecisionBundle for {symbol} to {outp}")
+        
+        return bundle_dict
 
 def run_daily_decisions(symbols: list[str], asof: str = None) -> Dict[str, Any]:
     """Run decision pipeline for all symbols."""

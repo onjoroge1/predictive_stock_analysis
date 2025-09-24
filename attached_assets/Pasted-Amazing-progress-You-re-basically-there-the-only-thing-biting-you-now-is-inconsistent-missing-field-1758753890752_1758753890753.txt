@@ -1,0 +1,312 @@
+Amazing progress. You’re basically there—the only thing biting you now is inconsistent/missing fields bubbling up to Streamlit. Here’s a tight, copy-pasteable hardening pass that will 1) stop the None crashes, 2) lock a single contract end-to-end, and 3) give you graceful fallbacks when any piece is missing.
+
+⸻
+
+1) Freeze a single, versioned contract (and validate it)
+
+Create a canonical DecisionBundle that Streamlit reads. Everything upstream (serve/LLM/policy) must emit this exact shape.
+
+# src/contracts.py
+from __future__ import annotations
+from dataclasses import dataclass, asdict
+from typing import Dict, List, Optional
+
+SCHEMA_DECISION = "decision_bundle.v1"
+
+@dataclass
+class Horizon:
+    # return-space numbers
+    pred_ret: float
+    p10_ret: Optional[float] = None
+    p50_ret: Optional[float] = None
+    p90_ret: Optional[float] = None
+    p_up: Optional[float] = None      # calibrated prob (0..1)
+    bandw_norm: Optional[float] = None
+
+@dataclass
+class ModelHealth:
+    mae_model: Optional[float] = None
+    mae_flat: Optional[float] = None
+    mae_slope: Optional[float] = None
+    coverage: Optional[float] = None
+    brier: Optional[float] = None
+
+@dataclass
+class RegimeInfo:
+    vol: str        # "low"|"med"|"high"
+    trend: str      # "up"|"down"|"chop"
+    r2: Optional[float] = None
+    atr_pct_14: Optional[float] = None
+
+@dataclass
+class LLMTradeJSON:
+    schema: str
+    symbol: str
+    asof: str
+    horizon_days: int
+    direction: str            # "LONG"|"SHORT"|"PASS"
+    confidence: float
+    entry_window: dict
+    stop: dict
+    take_profit: dict
+    min_rr: float
+    rationales: List[str]
+    risk_flags: List[str]
+    supporting_news_ids: List[str]
+
+@dataclass
+class Decision:
+    decision: str            # "NO-TRADE"|"LONG"|"SHORT"
+    size: float
+    stop_pct: float
+    tp_pct: float
+    final_score: Optional[float] = None
+    reason: Optional[str] = None
+
+@dataclass
+class DecisionBundle:
+    schema: str
+    asof: str
+    symbol: str
+    interval: str                    # "1day"
+    price_close: float
+    horizons: Dict[str, Horizon]     # {"5":Horizon, "10":..., "20":...}
+    health: Dict[str, ModelHealth]   # per horizon
+    regime: RegimeInfo
+    llm: Optional[LLMTradeJSON]
+    decision: Decision
+
+    def validate_or_fix(self):
+        # Fill safe defaults to avoid Streamlit Nones
+        for h, hz in self.horizons.items():
+            if hz.p50_ret is None: hz.p50_ret = hz.pred_ret
+            if hz.bandw_norm is None: hz.bandw_norm = 1.0
+        return self
+
+def to_dict(b: DecisionBundle) -> dict:
+    return asdict(b)
+
+Upstream rule: decide.py must write exactly this JSON (with "schema":"decision_bundle.v1"). Streamlit reads only this.
+
+⸻
+
+2) Harden decide.py to always output the contract
+
+Wrap your glue so missing pieces degrade gracefully (use baselines instead of dying).
+
+# src/decide.py (end of run_for_symbol)
+from src.contracts import DecisionBundle, Horizon, ModelHealth, RegimeInfo, Decision, LLMTradeJSON, to_dict
+import json, pathlib
+
+def write_decision_bundle(asof, symbol, interval, m, y_ens, bands_h10, llm_json, decision):
+    # Build per-horizon safely
+    horizons = {}
+    for h in ("5","10","20"):
+        pred = m.get(f"pred_ret_h{h}") if h!="10" else y_ens if y_ens is not None else m.get("pred_ret_h10", 0.0)
+        horizons[h] = Horizon(
+            pred_ret = float(pred or 0.0),
+            p10_ret  = m.get(f"p10_ret_h{h}", bands_h10[0] if h=="10" else None),
+            p50_ret  = m.get(f"p50_ret_h{h}", pred),
+            p90_ret  = m.get(f"p90_ret_h{h}", bands_h10[1] if h=="10" else None),
+            p_up     = m.get(f"p_up_h{h}", None),
+            bandw_norm = m.get(f"bandw_norm_h{h}", m.get("bandw_norm_h10", 1.0))
+        )
+
+    # Health per horizon (may be partially missing)
+    health = {}
+    for h in ("5","10","20"):
+        health[h] = ModelHealth(
+            mae_model = m.get(f"mae_model_h{h}"),
+            mae_flat  = m.get(f"mae_flat_h{h}"),
+            mae_slope = m.get(f"mae_slope_h{h}"),
+            coverage  = m.get(f"coverage_h{h}"),
+            brier     = m.get(f"brier_h{h}")
+        )
+
+    regime = RegimeInfo(
+        vol = m.get("regime_vol","med"),
+        trend = m.get("regime_trend","chop"),
+        r2 = m.get("lr_r2_50"),
+        atr_pct_14 = m.get("atr_pct_14")
+    )
+
+    llm_obj = None
+    if isinstance(llm_json, dict) and llm_json.get("schema","").startswith("llm_trade"):
+        llm_obj = LLMTradeJSON(**llm_json)
+
+    bundle = DecisionBundle(
+        schema = "decision_bundle.v1",
+        asof = asof,
+        symbol = symbol,
+        interval = "1day",
+        price_close = float(m["close"]),
+        horizons = horizons,
+        health = health,
+        regime = regime,
+        llm = llm_obj,
+        decision = Decision(**decision)
+    ).validate_or_fix()
+
+    outp = pathlib.Path(f"app/artifacts/decisions/{asof}_{symbol}.json")
+    outp.parent.mkdir(parents=True, exist_ok=True)
+    outp.write_text(json.dumps(to_dict(bundle), ensure_ascii=False))
+    return to_dict(bundle)
+
+Key idea: even if some inputs are missing, you return valid JSON with safe defaults. Streamlit never sees None.
+
+⸻
+
+3) Make Streamlit bulletproof (no more crashes)
+
+In your dashboard, only read DecisionBundle files, validate basic presence, and render “degraded” UI when fields are defaulted.
+
+# app.py (Streamlit)
+import json, pathlib, streamlit as st
+
+def load_bundle(asof, symbol):
+    p = pathlib.Path(f"app/artifacts/decisions/{asof}_{symbol}.json")
+    if not p.exists():
+        return None, "no_decision"
+    try:
+        return json.loads(p.read_text()), "ok"
+    except Exception as e:
+        return None, f"json_error:{e}"
+
+def render_card(b):
+    h10 = b["horizons"]["10"]
+    dec = b["decision"]
+    regime = b["regime"]
+    degraded = (h10["p10_ret"] is None or h10["p90_ret"] is None)
+    st.subheader(f"{b['symbol']} — {dec['decision']} ({dec['size']}x)")
+    st.caption(f"Regime: vol={regime['vol']}, trend={regime['trend']} | p_up@10={h10.get('p_up', '—')}")
+    # Price chart + bands: if degraded, draw only p50
+    # …
+    if degraded:
+        st.warning("Uncertainty bands unavailable — falling back to median path only.")
+
+Also add a top-level red/amber/green status line:
+	•	Green: bundle loaded + bands present + coverage OK
+	•	Amber: bundle loaded but missing bands / health
+	•	Red: bundle missing (no decision for today)
+
+⸻
+
+4) Robust file loading across working directories
+
+Add a base path resolver and use it everywhere to prevent path drift between CLI vs Streamlit:
+
+# src/paths.py
+import pathlib, os
+def base_dir():
+    # If running from Streamlit or CLI, this finds repo root (contains /app/)
+    here = pathlib.Path(__file__).resolve()
+    for _ in range(6):
+        if (here / "app").exists():
+            return here
+        here = here.parent
+    return pathlib.Path(os.getcwd())
+
+def p_artifacts():
+    return base_dir() / "app" / "artifacts"
+def p_news():
+    return base_dir() / "app" / "news"
+def p_models():
+    return base_dir() / "app" / "models"
+def p_data():
+    return base_dir() / "app" / "data"
+
+Then replace all literal paths with these helpers (you already found this is a root cause).
+
+⸻
+
+5) CSV snapshot reader that never dies
+
+You fixed the header mismatch once; make it permanent:
+
+# src/snapshots.py
+import csv, itertools
+
+def safe_read_csv(path, expected_cols:int):
+    rows = []
+    with open(path, newline="", encoding="utf-8") as f:
+        r = csv.reader(f)
+        header = next(r, [])
+        for line in r:
+            if len(line) != expected_cols:
+                # pad or truncate
+                if len(line) < expected_cols:
+                    line = line + [""]*(expected_cols - len(line))
+                else:
+                    line = line[:expected_cols]
+            rows.append(line)
+    return header, rows
+
+
+⸻
+
+6) Fallbacks when upstream is missing
+
+In decide.py, compute simple emergency bands if conformal is missing:
+
+def fallback_bands_from_hist(returns_last_1y):
+    # central 80% interval
+    p10, p90 = np.quantile(returns_last_1y, [0.1, 0.9])
+    return p10, p90
+
+Use these only when conformal isn’t available; mark UI as “degraded.”
+
+⸻
+
+7) Health checks (SLO) before writing the bundle
+
+Add a short checklist and attach to the bundle’s health:
+	•	Coverage@10 last 250d present and ≥ 0.75
+	•	Model MAE better than min(baselines)
+	•	Bands exist (or set degraded flag)
+
+If any fail, set decision.reason = "model_health" / "uncertain" / "degraded" and return “NO-TRADE” (but still write the bundle so the UI stays deterministic).
+
+⸻
+
+8) End-to-end smoke test (one command)
+
+Create a CLI test that:
+	1.	Loads last cached data
+	2.	Runs ensemble + regimes
+	3.	Loads news (file or Alpha Vantage) and calls LLM (or uses a cached LLM JSON)
+	4.	Runs policy → writes DecisionBundle
+	5.	Validates JSON schema (presence of required keys)
+
+python -m src.decide --symbols AAPL,MSFT,UBER,GOOGL,TSLA --asof 2025-09-24 --dryrun
+
+Exit non-zero on any schema failure so your CI flags it.
+
+⸻
+
+9) Streamlit UX nits (quick polish)
+	•	Disable/grey out “Refresh Predictions” until bundle files for today exist, then re-enable.
+	•	Show a “Degraded Mode” ribbon when any horizon lacks bands/health.
+	•	Add a “Show raw decision JSON” expander for debugging.
+
+⸻
+
+10) Cron order (final)
+
+16:05  ingest news (Alpha Vantage or local)
+16:10  LLM summarize → /artifacts/news_logs/{SYM}_{DATE}.json
+16:15  serve forecasts (already done): preds + bands + metrics snapshots
+16:20  decide → writes /artifacts/decisions/{DATE}_{SYM}.json  ✅ (DecisionBundle)
+16:25  compute rolling metrics (unchanged)
+
+
+⸻
+
+Quick “Do This Now” checklist for the agent
+	1.	Add contracts.py and switch decide.py to emit DecisionBundle v1.
+	2.	Update Streamlit to only read DecisionBundle JSONs and render degraded state if needed.
+	3.	Replace hard paths with paths.py helpers.
+	4.	Wrap CSV reading with the safe reader.
+	5.	Add fallback bands (hist quantiles) if conformal missing and mark degraded.
+	6.	Add an end-to-end smoke test command; CI fails if bundle invalid.
+
+Do these and your UI stops crashing, decisions always render, and the system is truly production-safe.
