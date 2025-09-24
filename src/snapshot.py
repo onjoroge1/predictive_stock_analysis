@@ -78,13 +78,29 @@ class PredictionSnapshot:
         logger.info(f"Logged prediction for {symbol} at {timestamp}")
     
     def get_prediction_log(self, symbol: str, interval: str) -> Optional[pd.DataFrame]:
-        """Load prediction log for a symbol."""
+        """Load prediction log for a symbol with robust error handling."""
         log_file = os.path.join(self.output_dir, f"preds_log_{symbol}_{interval}.csv")
         
         if os.path.exists(log_file):
             try:
+                # First try standard parsing
                 df = pd.read_csv(log_file, parse_dates=['timestamp'])
                 return df
+            except pd.errors.ParserError as e:
+                logger.warning(f"Parser error loading {symbol} log: {e}")
+                try:
+                    # Try with error handling for malformed lines
+                    df = pd.read_csv(log_file, parse_dates=['timestamp'], 
+                                   on_bad_lines='skip', engine='python')
+                    logger.info(f"Recovered {len(df)} rows from {symbol} log (skipped bad lines)")
+                    return df
+                except Exception as e2:
+                    logger.error(f"Failed to recover {symbol} log: {e2}")
+                    # Backup broken file and return empty
+                    backup_file = log_file.replace('.csv', '_backup.csv')
+                    os.rename(log_file, backup_file)
+                    logger.info(f"Backed up broken log to {backup_file}")
+                    return pd.DataFrame()
             except Exception as e:
                 logger.error(f"Error loading prediction log for {symbol}: {e}")
         

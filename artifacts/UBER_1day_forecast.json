@@ -1,6 +1,6 @@
 {
   "symbol": "UBER",
-  "timestamp": "2025-09-24T15:45:23.328825+00:00",
+  "timestamp": "2025-09-24T22:02:28.710455+00:00",
   "current_price": 97.8,
   "interval": "1day",
   "horizons": [
@@ -10,39 +10,39 @@
   ],
   "predictions": {
     "h5": {
-      "probability_up": 0.5769230769230769,
-      "direction_pred": 1,
-      "confidence": 0.15384615384615374,
-      "expected_return": 0.0038461538461538438,
-      "predicted_price": 98.17615384615384,
-      "band_p10": 95.67247384615384,
-      "band_p50": 98.17615384615384,
-      "band_p90": 100.67983384615384,
-      "band_width_norm": 0.0512,
+      "probability_up": 0.37846672996787256,
+      "direction_pred": 0,
+      "confidence": 0.24306654006425488,
+      "expected_return": -0.006076663501606372,
+      "predicted_price": 97.20570230954289,
+      "band_p10": 100.2533942367913,
+      "band_p50": 133.99482659686606,
+      "band_p90": 194.35869340351505,
+      "band_width_norm": 0.9622218728703861,
       "horizon_days": 5
     },
     "h10": {
-      "probability_up": 0.6071428571428571,
+      "probability_up": 0.5216133193485833,
       "direction_pred": 1,
-      "confidence": 0.2142857142857142,
-      "expected_return": 0.0053571428571428555,
-      "predicted_price": 98.32392857142857,
-      "band_p10": 95.82024857142856,
-      "band_p50": 98.32392857142857,
-      "band_p90": 100.82760857142857,
-      "band_width_norm": 0.0512,
+      "confidence": 0.0432266386971667,
+      "expected_return": 0.0010806659674291676,
+      "predicted_price": 97.90568913161457,
+      "band_p10": 109.25106481399996,
+      "band_p50": 148.97460062266657,
+      "band_p90": 205.18015572705917,
+      "band_width_norm": 0.9808700502357793,
       "horizon_days": 10
     },
     "h20": {
-      "probability_up": 1.0,
+      "probability_up": 0.5578112744495505,
       "direction_pred": 1,
-      "confidence": 1.0,
-      "expected_return": 0.025,
-      "predicted_price": 100.24499999999999,
-      "band_p10": 97.74131999999999,
-      "band_p50": 100.24499999999999,
-      "band_p90": 102.74868,
-      "band_width_norm": 0.0512,
+      "confidence": 0.11562254889910095,
+      "expected_return": 0.002890563722477524,
+      "predicted_price": 98.08269713205829,
+      "band_p10": 115.08226687042495,
+      "band_p50": 152.79433142074097,
+      "band_p90": 209.17768257886326,
+      "band_width_norm": 0.9621208150147067,
       "horizon_days": 20
     },
     "regime": {
@@ -50,7 +50,7 @@
       "trend": "chop",
       "r2": 0.2412369390848166
     },
-    "band_width_norm_h10": 0.0512
+    "band_width_norm_h10": 0.9808700502357793
   },
   "baselines": {
     "h5": {

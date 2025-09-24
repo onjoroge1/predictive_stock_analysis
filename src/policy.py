@@ -1,0 +1,178 @@
+"""
+Policy engine that fuses model predictions + LLM analysis → trade decisions.
+"""
+
+import logging
+import json
+from typing import Dict, Any
+
+logger = logging.getLogger(__name__)
+
+def uncertainty_penalty(bandw_norm: float):
+    """Calculate uncertainty penalty from normalized band width."""
+    x = max(0.0, bandw_norm - 1.0)
+    return min(1.0, x)  # 0..1 scale
+
+def consensus_decision(symbol: str, ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """Generate consensus trading decision from model + LLM analysis."""
+    try:
+        # Unpack context
+        model = ctx["model"]
+        health = ctx["health"]  
+        regime = ctx["regime"]
+        flags = ctx["flags"]
+        llm = ctx["llm"]
+        price = ctx["price"]
+        
+        p_up = model["p_up_h10"]
+        y_ens = model["y_ens_ret_h10"] 
+        bandw = model["bandw_norm_h10"]
+        
+        # Health checks - hard requirements
+        cov_ok = health["coverage_h10"] >= 0.75
+        beats_baseline = (health["mae_model_h10"] < 
+                         min(health["mae_flat_h10"], health.get("mae_slope_h10", 999)))
+        
+        if not cov_ok or not beats_baseline:
+            return {
+                "decision": "NO-TRADE",
+                "reason": "model_health",
+                "details": f"coverage_ok={cov_ok}, beats_baseline={beats_baseline}"
+            }
+        
+        # Calculate model score
+        up_score = (p_up - 0.5) * 2.0  # -1 to +1 scale
+        pen = 1 - 0.5 * uncertainty_penalty(bandw)
+        model_score = up_score * pen
+        
+        # Calculate LLM score
+        llm_score = 0.0
+        if llm["direction"] == "LONG":
+            llm_score = +llm["confidence"]
+        elif llm["direction"] == "SHORT":
+            llm_score = -llm["confidence"]
+        # PASS keeps llm_score = 0
+        
+        # Veto on strong conflict
+        if (model_score * llm_score < 0) and (abs(llm_score) >= 0.5):
+            return {
+                "decision": "NO-TRADE", 
+                "reason": "llm_veto",
+                "details": f"model_score={model_score:.3f}, llm_score={llm_score:.3f}"
+            }
+        
+        # Combine scores
+        final_score = 0.6 * model_score + 0.4 * llm_score
+        
+        # Trading gates
+        reg_vol = regime.get("vol", "med")
+        reg_trend = regime.get("trend", "chop") 
+        earnings_risk = flags.get("earnings_window", False)
+        
+        if p_up < 0.62:
+            return {"decision": "NO-TRADE", "reason": "low_prob", "details": f"p_up={p_up:.3f}"}
+            
+        if bandw > 1.25:
+            return {"decision": "NO-TRADE", "reason": "uncertain", "details": f"bandw={bandw:.2f}"}
+            
+        if reg_vol == "high" and p_up < 0.66:
+            return {"decision": "NO-TRADE", "reason": "hi_vol", "details": f"high_vol + p_up={p_up:.3f}"}
+            
+        if earnings_risk and llm_score < -0.2:
+            return {"decision": "NO-TRADE", "reason": "earnings_risk", 
+                   "details": f"earnings_window + negative_llm={llm_score:.3f}"}
+        
+        # Position sizing
+        base_size = min(1.25, max(0.0, 0.5 + final_score))
+        size_multiplier = 1.0
+        
+        # Regime adjustments
+        if reg_vol == "high":
+            size_multiplier *= 0.5
+        if reg_trend == "chop" and bandw > 1.1:
+            size_multiplier *= 0.7
+        if llm["direction"] == "PASS":
+            size_multiplier *= 0.8
+        
+        # LLM conviction bonus
+        if abs(llm_score) >= 0.6 and (final_score * llm_score > 0):
+            size_multiplier = min(1.25, size_multiplier + 0.2)
+            
+        final_size = base_size * size_multiplier
+        
+        # Risk management - stops and take profits
+        atr_pct = price.get("atr_pct_14", 0.025)
+        
+        def clamp(x, a, b):
+            return max(a, min(b, x))
+            
+        stop_pct = clamp(0.75 * atr_pct, 0.015, 0.035)
+        tp_pct = max(stop_pct * 1.7, 0.025)
+        
+        # Use LLM stops/TPs if reasonable
+        if llm.get("stop", {}).get("type") == "percent":
+            v = llm["stop"]["value"]
+            if 0.01 <= v <= 0.05:
+                stop_pct = v
+                
+        if llm.get("take_profit", {}).get("type") == "percent":
+            v = llm["take_profit"]["value"]
+            if v >= stop_pct * 1.5:
+                tp_pct = v
+        
+        # Final direction
+        direction = "LONG" if y_ens > 0 else "SHORT"
+        
+        result = {
+            "decision": direction,
+            "size": round(final_size, 2),
+            "stop_pct": round(stop_pct, 4),
+            "tp_pct": round(tp_pct, 4),
+            "final_score": round(final_score, 3),
+            "components": {
+                "model_score": round(model_score, 3),
+                "llm_score": round(llm_score, 3),
+                "size_multiplier": round(size_multiplier, 3)
+            }
+        }
+        
+        logger.info(f"{symbol} decision: {direction} size={final_size:.2f} "
+                   f"(scores: model={model_score:.3f}, llm={llm_score:.3f}, final={final_score:.3f})")
+        
+        return result
+        
+    except Exception as e:
+        logger.error(f"Policy decision failed for {symbol}: {e}")
+        return {"decision": "NO-TRADE", "reason": "policy_error", "details": str(e)}
+
+def save_decision(symbol: str, asof: str, inputs: Dict, llm_data: Dict, decision: Dict):
+    """Save decision to artifacts for backtesting and audit."""
+    import pathlib
+    
+    decision_data = {
+        "schema": "decision.v1",
+        "asof": asof,
+        "symbol": symbol,
+        "inputs": inputs,
+        "llm": llm_data,
+        "decision": decision,
+        "timestamp": asof
+    }
+    
+    try:
+        decision_path = pathlib.Path(f"artifacts/decisions/{asof}_{symbol}.json")
+        decision_path.parent.mkdir(parents=True, exist_ok=True)
+        
+        with decision_path.open('w') as f:
+            json.dump(decision_data, f, indent=2)
+            
+        logger.info(f"Saved decision for {symbol}: {decision_path}")
+        
+    except Exception as e:
+        logger.error(f"Failed to save decision for {symbol}: {e}")
+    
+    return decision_data
+
+if __name__ == "__main__":
+    # Example usage
+    print("Policy engine ready")

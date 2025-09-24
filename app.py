@@ -117,6 +117,96 @@ def create_forecast_card(symbol: str, prediction_data: Dict) -> None:
     
     st.markdown("---")
     
+    # LLM Trading Decision (if available)
+    trading_decision = prediction_data.get('trading_decision', {})
+    if trading_decision and not trading_decision.get('error'):
+        decision = trading_decision.get('decision', {})
+        llm_data = trading_decision.get('context', {}).get('llm', {})
+        
+        st.markdown("### 🤖 AI Trading Decision")
+        
+        col1, col2, col3, col4 = st.columns(4)
+        
+        with col1:
+            decision_dir = decision.get('decision', 'NO-TRADE')
+            decision_color = {
+                'LONG': 'bullish',
+                'SHORT': 'bearish', 
+                'NO-TRADE': 'neutral'
+            }.get(decision_dir, 'neutral')
+            
+            st.markdown(f"""
+            <div class="metric-card {decision_color}">
+                <div style="font-size: 1.1rem; font-weight: bold;">
+                    {decision_dir}
+                </div>
+                <div style="font-size: 0.9rem;">
+                    AI Decision
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
+            
+        with col2:
+            size = decision.get('size', 0.0)
+            st.metric("Position Size", f"{size:.2f}" if size > 0 else "—")
+            
+        with col3:
+            llm_dir = llm_data.get('direction', 'PASS')
+            llm_conf = llm_data.get('confidence', 0.0)
+            st.metric("LLM Signal", f"{llm_dir}")
+            st.metric("LLM Confidence", f"{llm_conf:.1%}")
+            
+        with col4:
+            stop_pct = decision.get('stop_pct', 0.0)
+            tp_pct = decision.get('tp_pct', 0.0)
+            if stop_pct > 0:
+                st.metric("Stop Loss", f"{stop_pct:.1%}")
+            if tp_pct > 0:
+                st.metric("Take Profit", f"{tp_pct:.1%}")
+        
+        # Show reasoning if available
+        rationales = llm_data.get('rationales', [])
+        if rationales:
+            with st.expander("🧠 AI Reasoning"):
+                for i, reason in enumerate(rationales[:3], 1):  # Show top 3
+                    st.write(f"{i}. {reason}")
+                    
+        st.markdown("---")
+    
+    # Baseline Comparisons
+    if baselines:
+        st.markdown("### 📊 Model vs Baseline Performance")
+        
+        baseline_cols = st.columns(3)
+        
+        with baseline_cols[0]:
+            flat_mae = baselines.get('mae_flat_h10', 0.0)
+            model_mae = prediction_data.get('metrics', {}).get('mae_h10', 0.0)
+            
+            if model_mae > 0 and flat_mae > 0:
+                improvement = (flat_mae - model_mae) / flat_mae * 100
+                color = "🟢" if improvement > 0 else "🔴"
+                st.metric("vs Flat Baseline", f"{improvement:+.1f}%", help="Model improvement over flat prediction")
+        
+        with baseline_cols[1]:
+            slope_mae = baselines.get('mae_slope_h10', 0.0)
+            if model_mae > 0 and slope_mae > 0:
+                improvement = (slope_mae - model_mae) / slope_mae * 100
+                color = "🟢" if improvement > 0 else "🔴"
+                st.metric("vs Trend Baseline", f"{improvement:+.1f}%", help="Model improvement over trend following")
+                
+        with baseline_cols[2]:
+            band_width = predictions.get('band_width_norm_h10', 1.0)
+            if band_width <= 1.25:
+                uncertainty_status = "🟢 Low"
+            elif band_width <= 2.0:
+                uncertainty_status = "🟡 Medium"  
+            else:
+                uncertainty_status = "🔴 High"
+            st.metric("Uncertainty", uncertainty_status, help="Model prediction uncertainty level")
+        
+        st.markdown("---")
+    
     # Prediction cards for each horizon
     horizons = ['h5', 'h10', 'h20']
     horizon_names = ['5d (1w)', '10d (2w)', '20d (1m)']

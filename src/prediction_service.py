@@ -22,6 +22,7 @@ from features import build_features, FEATURES, load_feature_manifest
 from models_lgbm import LGBMDirectionModel
 from snapshot import PredictionSnapshot, BaselineModels, MetricsTracker
 from conformal import MultiQuantileConformalPredictor
+from decide import DecisionEngine
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +35,7 @@ class RealTimePredictionService:
         self.feature_engines = {}
         self.snapshot = PredictionSnapshot()
         self.metrics = MetricsTracker()
+        self.decision_engine = DecisionEngine()
         
         # API key
         self.api_key = os.getenv('TWELVE_DATA_API_KEY', 'demo')
@@ -256,6 +258,22 @@ class RealTimePredictionService:
                 lookback_bars=250
             )
             
+            # Generate trading decision using LLM analysis
+            trading_decision = None
+            try:
+                # Prepare model data for decision engine
+                model_data = self._prepare_model_data_for_decision(predictions, recent_metrics, current_price)
+                asof = current_time.strftime('%Y-%m-%d')
+                
+                decision_result = self.decision_engine.run_for_symbol(symbol, asof, model_data)
+                trading_decision = decision_result
+                
+                logger.info(f"Generated trading decision for {symbol}: {decision_result.get('decision', {}).get('decision', 'N/A')}")
+                
+            except Exception as e:
+                logger.error(f"Trading decision failed for {symbol}: {e}")
+                trading_decision = {"error": str(e)}
+
             # Compile comprehensive result
             result = {
                 'symbol': symbol,
@@ -266,6 +284,7 @@ class RealTimePredictionService:
                 'predictions': predictions,
                 'baselines': baselines,
                 'metrics': recent_metrics,
+                'trading_decision': trading_decision,
                 'data_freshness': 'live' if fresh_data else 'cached',
                 'model_version': 'v1',
                 'schema': 'v1'
@@ -385,6 +404,53 @@ class RealTimePredictionService:
         predictions['band_width_norm_h10'] = predictions.get('h10', {}).get('band_width_norm', 0.05)
         
         return predictions
+    
+    def _prepare_model_data_for_decision(self, predictions: Dict, metrics: Dict, current_price: float) -> Dict[str, Any]:
+        """Prepare model data in format expected by decision engine."""
+        
+        # Extract h10 predictions (main horizon for decision making)
+        h10_pred = predictions.get('h10', {})
+        
+        # Prepare data for decision engine
+        model_data = {
+            'close': current_price,
+            'p_up_h10': h10_pred.get('probability_up', 0.5),
+            'tcn_ret_h10': 0.0,  # Not available in current system
+            'slope_ret_h10': 0.0,  # Not available in current system  
+            'bandw_norm_h10': h10_pred.get('band_width_norm', 1.0),
+            'atr_pct_14': predictions.get('regime', {}).get('vol_numeric', 0.025),  # Fallback
+            'lr_slope_50': 0.0,  # Will be calculated from regime
+            'lr_r2_50': predictions.get('regime', {}).get('r2', 0.0),
+            'mae_model_h10': metrics.get('mae_h10', 0.025),
+            'mae_flat_h10': metrics.get('baseline_mae_flat_h10', 0.030),
+            'mae_slope_h10': metrics.get('baseline_mae_slope_h10', 0.032),
+            'coverage_h10': metrics.get('coverage_h10', 0.8),
+            'mu_up': 0.02,  # Typical upward move
+            'mu_dn': -0.015,  # Typical downward move
+            'earn_in_days': None,  # Not available in current data
+            'gap_open_pct': 0.0,  # Not available in current data
+            'atr_q33': 0.020,  # Typical volatility quantiles
+            'atr_q66': 0.035,
+        }
+        
+        # Extract regime info
+        regime = predictions.get('regime', {})
+        if regime.get('vol') == 'high':
+            model_data['atr_pct_14'] = 0.035
+        elif regime.get('vol') == 'low':
+            model_data['atr_pct_14'] = 0.015
+        else:
+            model_data['atr_pct_14'] = 0.025
+            
+        # Set slope from regime trend
+        if regime.get('trend') == 'up':
+            model_data['lr_slope_50'] = 0.5
+        elif regime.get('trend') == 'down':
+            model_data['lr_slope_50'] = -0.5
+        else:
+            model_data['lr_slope_50'] = 0.0
+            
+        return model_data
     
     def get_available_symbols(self) -> List[str]:
         """Get list of symbols with loaded models."""

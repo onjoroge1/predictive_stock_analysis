@@ -1,0 +1,404 @@
+Awesome—here’s a single, agent-ready playbook that wires LLM news analysis + ensembles + regime-aware trading rules on top of what you’ve already built (daily AAPL/MSFT/UBER/GOOGL/TSLA, return-space, conformal bands, calibrated probs, snapshotting).
+
+Below are concrete tasks, module stubs, JSON contracts, prompts, and cron steps the agent can implement immediately.
+
+⸻
+
+0) Repo layout additions
+
+/app
+  /src
+    ingest_alpha_vantage.py     # fetch & normalize news (optional: swap vendor later)
+    news_local.py               # read normalized news jsonl
+    news_llm.py                 # call LLM -> trade proposal JSON
+    ensemble.py                 # blend TCN/LGBM/baselines into final returns
+    regime.py                   # volatility/trend regimes + event flags
+    policy.py                   # fuse model + LLM proposal → trade/no-trade + sizing
+    decide.py                   # glue: load models+news+llm → write decision JSON
+    backtest_decision.py        # walk-forward simulation of the whole decision layer
+  /news/parsed/YYYY-MM-DD/*.jsonl  # normalized daily news by symbol (created by ingest)
+  /artifacts/news_logs/            # raw LLM JSON for audit
+  /artifacts/decisions/            # final trade decisions JSON
+
+Env:
+
+ALPHAVANTAGE_API_KEY=...
+OPENAI_API_KEY=...
+
+
+⸻
+
+1) News ingestion (Alpha Vantage) → normalized JSONL
+
+src/ingest_alpha_vantage.py
+
+import os, time, json, pathlib, datetime as dt, requests
+
+API = "https://www.alphavantage.co/query"
+KEY = os.getenv("ALPHAVANTAGE_API_KEY")
+
+def _fmt_iso(ts): # "2025-09-24T00:00:00" -> "20250924T0000"
+    t = dt.datetime.fromisoformat(ts.replace("Z",""))
+    return t.strftime("%Y%m%dT%H%M")
+
+def fetch_news_sentiment(tickers, start_iso, end_iso, sort="LATEST", limit=200):
+    params = {
+        "function": "NEWS_SENTIMENT",
+        "tickers": ",".join(tickers),
+        "time_from": _fmt_iso(start_iso),
+        "time_to": _fmt_iso(end_iso),
+        "sort": sort,
+        "limit": str(limit),
+        "apikey": KEY
+    }
+    r = requests.get(API, params=params, timeout=30); r.raise_for_status()
+    return r.json()
+
+def normalize(item, symbol, asof):
+    ts = item.get("time_published") or item.get("time_release")
+    headline = item.get("title") or item.get("headline")
+    snippet = item.get("summary") or ""
+    url = item.get("url")
+    sent = item.get("overall_sentiment_score")
+    topics = [t.get("topic") for t in item.get("topics", []) if isinstance(t, dict)]
+    _id = f"av-{asof}-{symbol}-{abs(hash((ts,headline)))%10_000_000}"
+    return {"id":_id,"asof":asof,"ts":ts,"symbol":symbol,"src":"AlphaVantage",
+            "headline":headline,"snippet":snippet,"tags":topics,"sentiment":sent,"url":url}
+
+def write_jsonl(items, path):
+    p = pathlib.Path(path); p.parent.mkdir(parents=True, exist_ok=True)
+    with p.open("w", encoding="utf-8") as f:
+        for it in items: f.write(json.dumps(it)+"\n")
+
+def ingest_daily(asof:str, symbols:list[str], out_dir="app/news/parsed"):
+    start=f"{asof}T00:00:00"; end=f"{asof}T23:59:00"
+    batches=[symbols[i:i+3] for i in range(0,len(symbols),3)]
+    per_sym={s:[] for s in symbols}
+    for b in batches:
+        data = fetch_news_sentiment(b, start, end)
+        for item in data.get("feed", []):
+            got = [t.get("ticker") for t in item.get("ticker_sentiment",[]) if isinstance(t,dict)]
+            for s in set(got).intersection(symbols):
+                per_sym[s].append(normalize(item, s, asof))
+        time.sleep(13)  # rate guard
+    for s, arr in per_sym.items():
+        write_jsonl(arr, f"{out_dir}/{asof}/{s}.jsonl")
+    return per_sym
+
+(If you decide to stay no-API, skip this and keep using your local news parser—everything else below still works.)
+
+Reader:
+src/news_local.py
+
+import json, pathlib
+def load_news(symbol:str, asof:str):
+    p = pathlib.Path(f"app/news/parsed/{asof}/{symbol}.jsonl")
+    if not p.exists(): return []
+    return [json.loads(x) for x in p.read_text().splitlines() if x.strip()]
+
+
+⸻
+
+2) LLM trade recommender (strict JSON)
+
+src/news_llm.py
+
+import json, os
+from dataclasses import dataclass
+from typing import Literal
+
+@dataclass
+class LLMTrade:
+    symbol: str
+    horizon_days: int
+    direction: Literal["LONG","SHORT","PASS"]
+    confidence: float
+    entry_days_within: int
+    stop_pct: float
+    tp_pct: float
+    min_rr: float
+    rationales: list
+    risk_flags: list
+    news_ids: list
+
+SYSTEM = """You are an equity analyst generating TRADE PROPOSALS on daily bars.
+- Output STRICT JSON only matching schema llm_trade.v1; no prose.
+- Use only information available at or before the provided market close date.
+- If evidence is weak or mixed, return direction "PASS".
+- Stops/TPs must imply >= 1.5 risk:reward unless evidence is exceptional.
+"""
+
+USER_TMPL = """AS OF: {asof}
+SYMBOL: {symbol}
+PRICE: {price:.2f}
+VOL/REGIME: atr_pct_14={atr_pct:.3f}, regime={regime}
+MODEL CONTEXT:
+  p_up_h10={p_up:.3f} (calibrated)
+  y_ens_ret_h10={y_ens:+.4f}
+  band_width_norm_h10={bandw_norm:.2f}x 1y median
+  baselines: mae_flat_10={mae_flat:.4f}, mae_model_10={mae_model:.4f}
+EVENTS:
+  earnings_in_days={earn_in_days}, gap_open={gap_open_pct:+.2f}%
+NEWS (<= close):
+{news_lines}
+TASK:
+Return JSON exactly:
+{{
+ "schema":"llm_trade.v1",
+ "symbol":"{symbol}",
+ "asof":"{asof}",
+ "horizon_days":10,
+ "direction":"LONG|SHORT|PASS",
+ "confidence":0.0,
+ "entry_window":{{"days_within":1}},
+ "stop":{{"type":"percent","value":0.02}},
+ "take_profit":{{"type":"percent","value":0.04}},
+ "min_rr":1.5,
+ "rationales":["..."],
+ "risk_flags":[],
+ "supporting_news_ids":[]
+}}
+"""
+
+def _format_news(news_items):
+    lines=[]
+    for it in news_items[:12]:  # cap prompt length
+        line=f"- [id:{it['id']}] {it['src']}: \"{it['headline']}\" ({', '.join(it.get('tags',[]))})"
+        lines.append(line)
+    return "\n".join(lines) if lines else "- (no headlines)"
+
+def call_llm(symbol, asof, price_ctx, model_ctx, regime_ctx, news_items, client):
+    user = USER_TMPL.format(
+        asof=asof, symbol=symbol, price=price_ctx["close"],
+        atr_pct=regime_ctx["atr_pct_14"], regime=json.dumps(regime_ctx["regime"]),
+        p_up=model_ctx["p_up_h10"], y_ens=model_ctx["y_ens_ret_h10"],
+        bandw_norm=model_ctx["bandw_norm_h10"], mae_flat=model_ctx["mae_flat_h10"],
+        mae_model=model_ctx["mae_model_h10"], earn_in_days=price_ctx["earn_in_days"],
+        gap_open_pct=price_ctx["gap_open_pct"], news_lines=_format_news(news_items)
+    )
+    # OpenAI call (pseudo, fill with your SDK)
+    resp = client.responses.create(
+        model="gpt-4o-mini",  # or your chosen
+        input=[{"role":"system","content":SYSTEM},{"role":"user","content":user}],
+        temperature=0.2
+    )
+    txt = resp.output_text
+    data = json.loads(txt)  # strict; if fails -> PASS
+    # validate minimally
+    if data.get("schema")!="llm_trade.v1": raise ValueError("Bad schema")
+    return data
+
+Logs: save the returned JSON under /artifacts/news_logs/{SYMBOL}_{ASOF}.json.
+
+⸻
+
+3) Ensemble (blend TCN + LGBM + baselines)
+
+src/ensemble.py
+
+def perf_weights(mae: dict[str,float], eps=1e-6):
+    inv={k:1/(v+eps) for k,v in mae.items()}; s=sum(inv.values())
+    return {k:v/s for k,v in inv.items()}
+
+def blend_returns(preds: dict[str,float], maes: dict[str,float]) -> float:
+    w = perf_weights(maes)
+    return sum(w[k]*preds[k] for k in preds if k in w)
+
+def cond_mean_from_lgbm(p_up: float, m_up: float, m_dn: float) -> float:
+    # expected return under two-point model
+    return p_up*m_up + (1-p_up)*m_dn
+
+Inputs (per horizon h=10):
+preds = {"tcn": ŷ_tcn_ret, "slope": slope_ret, "flat": 0.0, "lgbm": cond_mean_ret}
+maes from rolling metrics.
+
+⸻
+
+4) Regimes & event flags
+
+src/regime.py
+
+def vol_bucket(atr_pct_14, q33, q66):
+    if atr_pct_14 <= q33: return "low"
+    if atr_pct_14 >= q66: return "high"
+    return "med"
+
+def trend_bucket(slope, r2, th_r2=0.3):
+    if r2 < th_r2: return "chop"
+    return "up" if slope>0 else "down"
+
+def regime_summary(atr_pct_14, slope50, r2_50, q33, q66):
+    return {"vol": vol_bucket(atr_pct_14,q33,q66),
+            "trend": trend_bucket(slope50,r2_50), "r2": r2_50}
+
+def earnings_window_flag(days_to_earnings: int|None):
+    return (days_to_earnings is not None) and (abs(days_to_earnings) <= 3)
+
+
+⸻
+
+5) Policy engine (LLM proposal + model → decision)
+
+src/policy.py
+
+def uncertainty_penalty(bandw_norm: float):  # band width / 1y median
+    x = max(0.0, bandw_norm - 1.0)
+    return min(1.0, x)  # 0..1
+
+def consensus_decision(symbol, ctx):
+    # unpack
+    p_up   = ctx["model"]["p_up_h10"]
+    y_ens  = ctx["model"]["y_ens_ret_h10"]
+    bandw  = ctx["model"]["bandw_norm_h10"]
+    cov_ok = ctx["health"]["coverage_h10"] >= 0.75
+    beats_baseline = ctx["health"]["mae_model_h10"] < min(ctx["health"]["mae_flat_h10"], ctx["health"]["mae_slope_h10"])
+    reg   = ctx["regime"]["vol"], ctx["regime"]["trend"]
+    earn  = ctx["flags"]["earnings_window"]
+    llm   = ctx["llm"]  # dict from llm_trade.v1
+
+    if not cov_ok or not beats_baseline:
+        return {"decision":"NO-TRADE","reason":"model_health"}
+
+    up_score = (p_up - 0.5)*2.0
+    pen = 1 - 0.5*uncertainty_penalty(bandw)
+    model_score = up_score * pen
+
+    llm_score = 0.0
+    if llm["direction"]=="LONG":  llm_score = +llm["confidence"]
+    elif llm["direction"]=="SHORT": llm_score = -llm["confidence"]
+
+    # veto on strong conflict
+    if (model_score*llm_score < 0) and (abs(llm_score) >= 0.5):
+        return {"decision":"NO-TRADE","reason":"llm_veto"}
+
+    final_score = 0.6*model_score + 0.4*llm_score
+
+    # gates
+    if p_up < 0.62: return {"decision":"NO-TRADE","reason":"low_prob"}
+    if bandw > 1.25: return {"decision":"NO-TRADE","reason":"uncertain"}
+    if reg[0]=="high" and p_up < 0.66: return {"decision":"NO-TRADE","reason":"hi_vol"}
+    if earn and llm_score < -0.2: return {"decision":"NO-TRADE","reason":"earnings_risk"}
+
+    # sizing
+    size = min(1.25, max(0.0, 0.5 + final_score))
+    if reg[0]=="high": size *= 0.5
+    if reg[1]=="chop" and bandw>1.1: size *= 0.7
+    if llm["direction"]=="PASS": size *= 0.8
+    if abs(llm_score)>=0.6 and (final_score*llm_score>0): size = min(1.25, size+0.2)
+
+    # stops/TPs (prefer LLM if sane)
+    def clamp(x,a,b): return max(a,min(b,x))
+    stop_pct = clamp(0.75*ctx["price"]["atr_pct_14"], 0.015, 0.035)
+    tp_pct   = max(stop_pct*1.7, 0.025)
+
+    if llm.get("stop",{}).get("type")=="percent":
+        v = llm["stop"]["value"]
+        if 0.01 <= v <= 0.05: stop_pct = v
+    if llm.get("take_profit",{}).get("type")=="percent":
+        v = llm["take_profit"]["value"]
+        if v >= stop_pct*1.5: tp_pct = v
+
+    direction = "LONG" if y_ens>0 else "SHORT"
+    return {"decision":direction, "size":round(size,2),
+            "stop_pct":round(stop_pct,4), "tp_pct":round(tp_pct,4),
+            "final_score":round(final_score,3)}
+
+Decision JSON (persist under /artifacts/decisions/{ASOF}_{SYM}.json):
+
+{
+  "schema":"decision.v1",
+  "asof":"2025-09-24",
+  "symbol":"AAPL",
+  "inputs":{"p_up_h10":0.63,"y_ens_ret_h10":0.012,"bandw_norm_h10":0.9,"regime":{"vol":"med","trend":"up"}},
+  "llm":"(echo of llm_trade.v1 JSON)",
+  "decision":{"decision":"LONG","size":1.1,"stop_pct":0.02,"tp_pct":0.036,"final_score":0.41}
+}
+
+
+⸻
+
+6) Glue: daily decision run
+
+src/decide.py (outline)
+
+from src.news_local import load_news
+from src.news_llm import call_llm
+from src.ensemble import blend_returns, cond_mean_from_lgbm
+from src.regime import regime_summary, earnings_window_flag
+from src.policy import consensus_decision
+
+def run_for_symbol(symbol, asof, model_store, metrics_store, client):
+    # 1) load latest model outputs (your serve artifacts) for h=10
+    m = model_store.load(symbol)  # implement: returns dict with p_up_h10, tcn_ret, slope_ret, flat=0, maes, bandw_norm, atr_pct etc.
+    # 2) ensemble
+    cond_lgbm = cond_mean_from_lgbm(m["p_up_h10"], m["mu_up"], m["mu_dn"])
+    y_ens = blend_returns({"tcn":m["tcn_ret_h10"], "slope":m["slope_ret_h10"],
+                           "flat":0.0, "lgbm":cond_lgbm},
+                           m["mae_h10_dict"])
+    # 3) regimes
+    reg = regime_summary(m["atr_pct_14"], m["lr_slope_50"], m["lr_r2_50"], m["atr_q33"], m["atr_q66"])
+    # 4) news
+    items = load_news(symbol, asof)
+    llm_json = call_llm(symbol, asof,
+                        price_ctx={"close":m["close"],"earn_in_days":m["earn_in_days"],"gap_open_pct":m["gap_open_pct"]},
+                        model_ctx={"p_up_h10":m["p_up_h10"],"y_ens_ret_h10":y_ens,"bandw_norm_h10":m["bandw_norm_h10"],
+                                   "mae_flat_h10":m["mae_flat_h10"],"mae_model_h10":m["mae_model_h10"]},
+                        regime_ctx={"atr_pct_14":m["atr_pct_14"],"regime":reg},
+                        news_items=items, client=client)
+    # 5) policy
+    ctx={"model":{"p_up_h10":m["p_up_h10"],"y_ens_ret_h10":y_ens,"bandw_norm_h10":m["bandw_norm_h10"]},
+         "health":{"coverage_h10":m["coverage_h10"],"mae_model_h10":m["mae_model_h10"],
+                   "mae_flat_h10":m["mae_flat_h10"],"mae_slope_h10":m["mae_slope_h10"]},
+         "regime":reg,
+         "flags":{"earnings_window": earnings_window_flag(m["earn_in_days"])},
+         "llm": llm_json,
+         "price":{"atr_pct_14":m["atr_pct_14"]}
+        }
+    decision = consensus_decision(symbol, ctx)
+    # 6) persist decision JSON (+ store llm_json in news_logs)
+    ...
+
+
+⸻
+
+7) Backtest the decision layer
+
+src/backtest_decision.py
+	•	Iterate days; for each day build model_ctx from historical snapshots (already non-repainting), read /news/parsed/{day} JSONLs, replay LLM via cached outputs (save once), run policy.consensus_decision, simulate returns to t+10 with simple slippage, aggregate PnL, Sharpe, DD, win-rate, EV/trade.
+	•	Ablations: (a) model only, (b) +regimes, (c) +LLM.
+
+⸻
+
+8) Streamlit updates
+	•	Live: Decision badge (NO-TRADE/LONG/SHORT + size), stop/tp %, consensus score; show LLM “rationales” and supporting news IDs.
+	•	News: list the normalized headlines that fed the LLM (audit).
+	•	Backtest: ablation toggles and KPI tiles (Sharpe, hit-rate, EV/trade, max DD).
+	•	Health: calibration/Brier, coverage, drift.
+
+⸻
+
+9) Daily schedule (ET)
+
+16:05  (optional) ingest news via Alpha Vantage → /news/parsed/YYYY-MM-DD/*.jsonl
+16:10  LLM summarization per symbol → /artifacts/news_logs/{SYM}_{DATE}.json
+16:15  Model serve already runs (forecasts/bands)
+16:20  Decide (ensemble+regime+LLM) → /artifacts/decisions/{DATE}_{SYM}.json
+16:25  Snapshot/metrics update (already built)
+
+
+⸻
+
+10) Agent task list (copy/paste)
+	1.	Add modules: ingest_alpha_vantage.py, news_local.py, news_llm.py, ensemble.py, regime.py, policy.py, decide.py.
+	2.	Wire Alpha Vantage ingest (optional; keep local news path too).
+	3.	Implement LLM call in news_llm.py (use our strict schema & system prompt). Save raw JSON under /artifacts/news_logs/.
+	4.	Implement ensemble + regime functions and policy gates as above.
+	5.	Create decide.py to produce /artifacts/decisions/{ASOF}_{SYM}.json per symbol.
+	6.	Add backtest_decision.py to evaluate the full stack (model vs +regime vs +LLM).
+	7.	Update Streamlit with a Decision card + News tab (show what the LLM saw).
+	8.	Add cron entries at 16:05/10/15/20/25 ET to run ingest → LLM → serve → decide → metrics.
+	9.	Add logging & audit: keep hashes of inputs (news JSONL + forecasts) and outputs (LLM JSON, decision JSON).
+
+⸻
+
+This keeps your quant core in charge, adds an auditable LLM “analyst”, and upgrades execution with ensembles and regime-aware rules—clean, testable, and production-safe.
