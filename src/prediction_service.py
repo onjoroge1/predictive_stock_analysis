@@ -1,0 +1,315 @@
+"""
+Production prediction service that integrates trained models with real-time data.
+"""
+
+import os
+import sys
+import logging
+import yaml
+import pickle
+import json
+from datetime import datetime, timezone
+import pandas as pd
+import numpy as np
+from typing import Dict, List, Optional, Any
+
+# Add src to path if needed
+if 'src' not in sys.path:
+    sys.path.append('src')
+
+from data_ingest import sync_symbol, load_cached_data
+from features import FeatureEngine, build_sequences
+from models_lgbm import LGBMDirectionModel
+from snapshot import PredictionSnapshot, BaselineModels, MetricsTracker
+from conformal import MultiQuantileConformalPredictor
+
+logger = logging.getLogger(__name__)
+
+class RealTimePredictionService:
+    """Production prediction service with real models and snapshotting."""
+    
+    def __init__(self, config_path: str = "config/settings.yaml"):
+        self.config = self._load_config(config_path)
+        self.models = {}
+        self.feature_engines = {}
+        self.snapshot = PredictionSnapshot()
+        self.metrics = MetricsTracker()
+        
+        # API key
+        self.api_key = os.getenv('TWELVE_DATA_API_KEY', 'demo')
+        
+        # Load trained models
+        self._load_trained_models()
+        
+    def _load_config(self, config_path: str) -> dict:
+        """Load configuration."""
+        try:
+            with open(config_path, 'r') as f:
+                return yaml.safe_load(f)
+        except Exception as e:
+            logger.error(f"Error loading config: {e}")
+            # Return default config for daily data
+            return {
+                'data': {'interval': '1day', 'history_days': 3650, 'tz': 'America/New_York',
+                        'symbols': ['AAPL', 'MSFT', 'UBER', 'GOOGL', 'TSLA']},
+                'labels': {'horizons': [5, 10, 20], 'target': 'future_return'},
+                'features': {'window': 128},
+                'thresholds': {'bullish_prob': 0.62, 'max_band_width_mult': 1.25}
+            }
+    
+    def _load_trained_models(self):
+        """Load trained models for available symbols."""
+        symbols = self.config['data']['symbols']
+        
+        for symbol in symbols:
+            try:
+                models_dict = self._load_symbol_models(symbol)
+                if models_dict:
+                    self.models[symbol] = models_dict
+                    logger.info(f"Loaded models for {symbol}")
+            except Exception as e:
+                logger.warning(f"Could not load models for {symbol}: {e}")
+                
+        logger.info(f"Loaded models for {len(self.models)} symbols")
+    
+    def _load_symbol_models(self, symbol: str) -> Optional[Dict]:
+        """Load trained models for a specific symbol."""
+        
+        # Load feature scaler
+        scaler_path = f"models/checkpoints/feature_scaler_{symbol}.pkl"
+        if not os.path.exists(scaler_path):
+            logger.warning(f"No scaler found for {symbol}")
+            return None
+            
+        with open(scaler_path, 'rb') as f:
+            scaler = pickle.load(f)
+        
+        # Load LightGBM models
+        lgbm_model = LGBMDirectionModel(self.config.get('model', {}).get('lgbm', {}))
+        horizons = self.config['labels']['horizons']
+        loaded_horizons = []
+        
+        for h in horizons:
+            horizon_name = f'h{h}'
+            model_path = f"models/checkpoints/lgbm_{horizon_name}.txt"
+            
+            if os.path.exists(model_path):
+                lgbm_model.load_model(horizon_name, model_path)
+                loaded_horizons.append(horizon_name)
+        
+        if not loaded_horizons:
+            return None
+            
+        return {
+            'scaler': scaler,
+            'lgbm': lgbm_model,
+            'horizons': loaded_horizons,
+            'feature_engine': None  # Will be created as needed
+        }
+    
+    def get_live_predictions(self, symbol: str, fresh_data: bool = True) -> Optional[Dict[str, Any]]:
+        """
+        Get live predictions for a symbol with all the bells and whistles.
+        
+        Args:
+            symbol: Stock symbol
+            fresh_data: Whether to fetch fresh data from API
+            
+        Returns:
+            Comprehensive prediction dictionary
+        """
+        
+        if symbol not in self.models:
+            logger.warning(f"No trained models available for {symbol}")
+            return None
+            
+        try:
+            # Get fresh or cached data
+            if fresh_data:
+                logger.info(f"Fetching fresh data for {symbol}")
+                df = sync_symbol(
+                    symbol=symbol,
+                    interval=self.config['data']['interval'],
+                    lookback_days=min(self.config['data']['history_days'], 365),  # Limit for speed
+                    api_key=self.api_key,
+                    tz=self.config['data']['tz']
+                )
+            else:
+                df = load_cached_data(symbol, self.config['data']['interval'])
+            
+            if df is None or df.empty:
+                logger.error(f"No data available for {symbol}")
+                return None
+                
+            # Use recent data for prediction (last 200 bars)
+            df_recent = df.tail(200).copy()
+            current_price = float(df_recent['close'].iloc[-1])
+            current_time = df_recent.index[-1]
+            
+            # Build features
+            feature_engine = FeatureEngine(self.config['features'])
+            features_df = feature_engine.build_features(df_recent)
+            
+            if features_df.empty:
+                logger.error(f"Failed to build features for {symbol}")
+                return None
+            
+            # Scale features using trained scaler
+            feature_engine.scaler = self.models[symbol]['scaler']
+            feature_engine.fitted = True
+            features_scaled = feature_engine.transform_features(features_df)
+            
+            # Get latest features for prediction
+            latest_features = features_scaled.tail(1)
+            
+            if latest_features.empty:
+                logger.error(f"No recent features available for {symbol}")
+                return None
+            
+            # Generate predictions
+            predictions = self._generate_predictions(symbol, latest_features, current_price)
+            
+            # Get baseline predictions
+            baselines = BaselineModels.get_baseline_predictions(
+                df_recent['close'], 
+                self.config['labels']['horizons']
+            )
+            
+            # Get recent metrics
+            recent_metrics = self.metrics.compute_metrics(
+                symbol, 
+                self.config['data']['interval'], 
+                lookback_bars=250
+            )
+            
+            # Compile comprehensive result
+            result = {
+                'symbol': symbol,
+                'timestamp': current_time.isoformat(),
+                'current_price': current_price,
+                'interval': self.config['data']['interval'],
+                'horizons': self.config['labels']['horizons'],
+                'predictions': predictions,
+                'baselines': baselines,
+                'metrics': recent_metrics,
+                'data_freshness': 'live' if fresh_data else 'cached',
+                'model_version': 'v1',
+                'schema': 'v1'
+            }
+            
+            # Log prediction for non-repainting evaluation
+            self.snapshot.log_prediction(
+                symbol=symbol,
+                interval=self.config['data']['interval'],
+                timestamp=current_time,
+                close_price=current_price,
+                predictions=predictions
+            )
+            
+            # Save forecast JSON for dashboard
+            self.snapshot.save_forecast_json(
+                symbol=symbol,
+                interval=self.config['data']['interval'],
+                forecast_data=result
+            )
+            
+            logger.info(f"Generated live predictions for {symbol} at ${current_price:.2f}")
+            return result
+            
+        except Exception as e:
+            logger.error(f"Error generating predictions for {symbol}: {e}", exc_info=True)
+            return None
+    
+    def _generate_predictions(self, symbol: str, features: pd.DataFrame, current_price: float) -> Dict[str, Any]:
+        """Generate predictions for all horizons."""
+        
+        predictions = {}
+        models = self.models[symbol]
+        
+        for horizon in models['horizons']:
+            try:
+                # Get LightGBM predictions
+                prob = models['lgbm'].predict_proba(features, horizon)
+                direction = models['lgbm'].predict(features, horizon)
+                
+                prob_up = float(prob[0]) if len(prob) > 0 else 0.5
+                dir_pred = int(direction[0]) if len(direction) > 0 else 0
+                confidence = abs(prob_up - 0.5) * 2
+                
+                # Estimate price change based on probability
+                # This is a simple heuristic - could be improved with regression models
+                expected_return = (prob_up - 0.5) * 0.05  # Scale factor for daily moves
+                predicted_price = current_price * (1 + expected_return)
+                
+                # Generate uncertainty bands (placeholder - will be replaced with conformal)
+                volatility_estimate = 0.02  # 2% daily volatility estimate
+                price_std = current_price * volatility_estimate
+                
+                predictions[horizon] = {
+                    'probability_up': prob_up,
+                    'direction_pred': dir_pred,
+                    'confidence': confidence,
+                    'expected_return': expected_return,
+                    'predicted_price': predicted_price,
+                    'band_p10': predicted_price - 1.28 * price_std,  # ~10th percentile
+                    'band_p50': predicted_price,
+                    'band_p90': predicted_price + 1.28 * price_std,  # ~90th percentile
+                    'band_width_norm': (2 * 1.28 * price_std) / current_price,
+                    'horizon_days': int(horizon[1:]) if horizon.startswith('h') else 10
+                }
+                
+            except Exception as e:
+                logger.error(f"Error generating prediction for {symbol} {horizon}: {e}")
+                predictions[horizon] = None
+        
+        # Calculate regime from recent data
+        recent_prices = df_recent['close'].tail(20)
+        returns = recent_prices.pct_change().dropna()
+        
+        # Calculate ATR percentage 
+        high_low = df_recent['high'] - df_recent['low']
+        high_close = abs(df_recent['high'] - df_recent['close'].shift(1))
+        low_close = abs(df_recent['low'] - df_recent['close'].shift(1))
+        true_range = pd.concat([high_low, high_close, low_close], axis=1).max(axis=1)
+        atr_pct = true_range.tail(14).mean() / current_price
+        
+        # Linear regression for trend
+        x = np.arange(len(recent_prices))
+        slope, intercept = np.polyfit(x, recent_prices, 1)
+        r2 = np.corrcoef(x, recent_prices)[0, 1] ** 2
+        
+        regime = {
+            'vol': 'high' if atr_pct > 0.03 else ('low' if atr_pct < 0.015 else 'med'),
+            'trend': 'up' if slope > 0 and r2 > 0.3 else ('down' if slope < 0 and r2 > 0.3 else 'chop'),
+            'r2': float(r2)
+        }
+        
+        predictions['regime'] = regime
+        predictions['band_width_norm_h10'] = predictions.get('h10', {}).get('band_width_norm', 0.05)
+        
+        return predictions
+    
+    def get_available_symbols(self) -> List[str]:
+        """Get list of symbols with loaded models."""
+        return list(self.models.keys())
+    
+    def health_check(self) -> Dict[str, Any]:
+        """Health check for the prediction service."""
+        return {
+            'status': 'healthy',
+            'loaded_symbols': len(self.models),
+            'available_symbols': list(self.models.keys()),
+            'config_interval': self.config['data']['interval'],
+            'api_key_set': bool(self.api_key and self.api_key != 'demo'),
+            'timestamp': datetime.now(timezone.utc).isoformat()
+        }
+
+# Global instance for Streamlit
+_prediction_service = None
+
+def get_prediction_service() -> RealTimePredictionService:
+    """Get singleton prediction service instance."""
+    global _prediction_service
+    if _prediction_service is None:
+        _prediction_service = RealTimePredictionService()
+    return _prediction_service

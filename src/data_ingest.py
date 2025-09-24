@@ -175,7 +175,15 @@ def sync_symbol(symbol: str, interval: str, lookback_days: int,
     df = align_timezone(df, tz)
     
     # Forward fill missing timestamps during market hours
-    df = forward_fill_missing(df, freq=interval.replace('min', 'T'))
+    # Convert interval to pandas frequency
+    if interval == '1day':
+        freq = '1D'
+    elif 'min' in interval:
+        freq = interval.replace('min', 'T')
+    else:
+        freq = interval
+    
+    df = forward_fill_missing(df, freq=freq)
     
     # Cache the updated data
     save_cached_data(df, symbol, interval)

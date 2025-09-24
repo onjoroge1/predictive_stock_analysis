@@ -40,8 +40,8 @@ class PredictionSnapshot:
         
         # Add predictions for each horizon
         for horizon, pred_data in predictions.items():
-            if pred_data:
-                row[f'pred_{horizon}'] = pred_data.get('regression_pred', np.nan)
+            if pred_data and isinstance(pred_data, dict):
+                row[f'pred_{horizon}'] = pred_data.get('predicted_price', pred_data.get('expected_return', np.nan))
                 row[f'p_up_{horizon}'] = pred_data.get('probability_up', np.nan)
                 row[f'direction_{horizon}'] = pred_data.get('direction_pred', 0)
                 row[f'p10_{horizon}'] = pred_data.get('band_p10', np.nan)
