@@ -18,6 +18,8 @@ from sklearn.metrics import accuracy_score
 # Add src to path
 sys.path.append('src')
 
+from conformal import MultiQuantileConformalPredictor
+
 from data_ingest import load_cached_data
 from models_lgbm import LGBMDirectionModel
 from utils import setup_logging
@@ -208,6 +210,18 @@ def train_symbol_models(symbol: str, config: dict) -> bool:
                 h_str, method='isotonic'
             )
             
+            # Fit conformal predictor for uncertainty bands (p10/p50/p90)
+            logger.info(f"Fitting conformal predictor for {symbol} {h_str}...")
+            conformal_predictor = MultiQuantileConformalPredictor(quantile_levels=[0.1, 0.5, 0.9])
+            
+            # Get validation predictions for conformal fitting
+            X_val_arr, y_val_arr = model.prepare_data(X_val_scaled_df, y_val[direction_col])
+            val_predictions = lgb_booster.predict(X_val_arr, num_iteration=lgb_booster.best_iteration)
+            
+            # Convert binary labels to continuous for conformal prediction  
+            # (using probabilities as continuous targets)
+            conformal_predictor.fit(y_val_arr.astype(float), val_predictions, h_str)
+            
             # Evaluate on test set (use scaled test data)
             X_test_scaled_df = pd.DataFrame(X_test_scaled, index=X_test.index, columns=X_test.columns)
             X_test_arr, y_test_arr = model.prepare_data(X_test_scaled_df, y_test[direction_col])
@@ -224,6 +238,11 @@ def train_symbol_models(symbol: str, config: dict) -> bool:
             calib_path = f"models/checkpoints/{symbol}_{h_str}_calibrator.pkl"
             with open(calib_path, 'wb') as f:
                 pickle.dump(model.calibrators[h_str], f)
+            
+            # Save conformal predictor for uncertainty bands
+            conformal_path = f"models/checkpoints/{symbol}_{h_str}_conformal.pkl"
+            with open(conformal_path, 'wb') as f:
+                pickle.dump(conformal_predictor, f)
             
             logger.info(f"✅ {symbol} {h_str} - Accuracy: {test_acc:.4f} - Saved: {model_path}")
             
