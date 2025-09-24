@@ -1,0 +1,79 @@
+{
+  "symbol": "TSLA",
+  "timestamp": "2025-09-24T15:14:12.340884+00:00",
+  "current_price": 425.85001,
+  "interval": "1day",
+  "horizons": [
+    5,
+    10,
+    20
+  ],
+  "predictions": {
+    "h5": {
+      "probability_up": 0.5769230769230769,
+      "direction_pred": 1,
+      "confidence": 0.15384615384615374,
+      "expected_return": 0.0038461538461538438,
+      "predicted_price": 427.4878946538461,
+      "band_p10": 416.58613439784614,
+      "band_p50": 427.4878946538461,
+      "band_p90": 438.3896549098461,
+      "band_width_norm": 0.0512,
+      "horizon_days": 5
+    },
+    "h10": {
+      "probability_up": 0.6071428571428571,
+      "direction_pred": 1,
+      "confidence": 0.2142857142857142,
+      "expected_return": 0.0053571428571428555,
+      "predicted_price": 428.1313493392857,
+      "band_p10": 417.2295890832857,
+      "band_p50": 428.1313493392857,
+      "band_p90": 439.0331095952857,
+      "band_width_norm": 0.0512,
+      "horizon_days": 10
+    },
+    "h20": {
+      "probability_up": 0.7777777777777778,
+      "direction_pred": 1,
+      "confidence": 0.5555555555555556,
+      "expected_return": 0.01388888888888889,
+      "predicted_price": 431.7645934722222,
+      "band_p10": 420.8628332162222,
+      "band_p50": 431.7645934722222,
+      "band_p90": 442.6663537282222,
+      "band_width_norm": 0.0512,
+      "horizon_days": 20
+    },
+    "regime": {
+      "vol": "high",
+      "trend": "up",
+      "r2": 0.7923614079806766
+    },
+    "band_width_norm_h10": 0.0512
+  },
+  "baselines": {
+    "h5": {
+      "flat": 425.85001,
+      "slope": 455.0653103157894,
+      "flat_return": 0.0,
+      "slope_return": 0.06860467213747258
+    },
+    "h10": {
+      "flat": 425.85001,
+      "slope": 484.28061063157884,
+      "flat_return": 0.0,
+      "slope_return": 0.13720934427494516
+    },
+    "h20": {
+      "flat": 425.85001,
+      "slope": 542.7112112631578,
+      "flat_return": 0.0,
+      "slope_return": 0.2744186885498906
+    }
+  },
+  "metrics": null,
+  "data_freshness": "live",
+  "model_version": "v1",
+  "schema": "v1"
+}
