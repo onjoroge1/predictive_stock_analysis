@@ -23,10 +23,10 @@ except ImportError as e:
     def blend_returns(*args): return 0.0
     def cond_mean_from_lgbm(*args): return 0.0
     def ensemble_confidence(*args): return 1.0
-    def regime_summary(*args): return {"vol": "med", "trend": "chop"}
     def earnings_window_flag(*args): return False
     def market_stress_indicators(*args): return {}
     def regime_risk_adjustment(*args, **kwargs): return {"vol": "med", "trend": "chop"}
+    def regime_summary(atr_pct_14=None, slope50=None, r2_50=None, q33=None, q66=None, **kwargs): return {"vol": "med", "trend": "chop"}
     def consensus_decision(*args): return {"decision": "NO-TRADE", "size": 0.0, "stop_pct": 0.0, "tp_pct": 0.0}
     def save_decision(*args): pass
 

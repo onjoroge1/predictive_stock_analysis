@@ -9,6 +9,7 @@ import pathlib
 import datetime as dt
 import requests
 import logging
+import hashlib
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +26,9 @@ def fetch_news_sentiment(tickers, start_iso, end_iso, sort="LATEST", limit=200):
     if not KEY:
         raise ValueError("ALPHAVANTAGE_API_KEY environment variable not set")
         
+    # Suppress urllib3 DEBUG logs to prevent API key leakage
+    logging.getLogger("urllib3.connectionpool").setLevel(logging.WARNING)
+    
     params = {
         "function": "NEWS_SENTIMENT",
         "tickers": ",".join(tickers),
@@ -38,17 +42,30 @@ def fetch_news_sentiment(tickers, start_iso, end_iso, sort="LATEST", limit=200):
     logger.info(f"Fetching news for {tickers} from {start_iso} to {end_iso}")
     r = requests.get(API, params=params, timeout=30)
     r.raise_for_status()
-    return r.json()
+    
+    data = r.json()
+    
+    # Check for Alpha Vantage rate limit messages
+    if "Note" in data or "Information" in data:
+        error_msg = data.get("Note") or data.get("Information", "Rate limited")
+        logger.warning(f"Alpha Vantage throttling: {error_msg}")
+        # Return empty result for throttled requests
+        return {"feed": []}
+    
+    return data
 
 def normalize(item, symbol, asof):
     """Normalize news item to standard format."""
     ts = item.get("time_published") or item.get("time_release")
     headline = item.get("title") or item.get("headline")
     snippet = item.get("summary") or ""
-    url = item.get("url")
+    url = item.get("url") or ""
     sent = item.get("overall_sentiment_score")
     topics = [t.get("topic") for t in item.get("topics", []) if isinstance(t, dict)]
-    _id = f"av-{asof}-{symbol}-{abs(hash((ts, headline))) % 10_000_000}"
+    
+    # Create deterministic ID using SHA1
+    id_content = f"{url}|{ts}|{headline}|{symbol}"
+    _id = f"av-{hashlib.sha1(id_content.encode()).hexdigest()[:12]}"
     
     return {
         "id": _id,
@@ -76,19 +93,40 @@ def ingest_daily(asof: str, symbols: list[str], out_dir="news/parsed"):
     start = f"{asof}T00:00:00"
     end = f"{asof}T23:59:00"
     
+    # Check for cached data
+    cache_file = pathlib.Path(f"news/raw/{asof}.json")
+    if cache_file.exists():
+        logger.info(f"Using cached data from {cache_file}")
+        try:
+            with cache_file.open('r') as f:
+                cached_data = json.load(f)
+            return _process_cached_data(cached_data, symbols, asof, out_dir)
+        except Exception as e:
+            logger.warning(f"Failed to load cache, fetching fresh data: {e}")
+    
     # Process in batches of 3 to respect API limits
     batches = [symbols[i:i+3] for i in range(0, len(symbols), 3)]
     per_sym = {s: [] for s in symbols}
+    all_data = []
+    
+    # Track IDs to deduplicate across batches
+    seen_ids = set()
     
     for b in batches:
         try:
             data = fetch_news_sentiment(b, start, end)
+            all_data.append(data)
+            
             for item in data.get("feed", []):
                 # Map news to relevant symbols
                 got = [t.get("ticker") for t in item.get("ticker_sentiment", []) 
                        if isinstance(t, dict)]
                 for s in set(got).intersection(symbols):
-                    per_sym[s].append(normalize(item, s, asof))
+                    normalized = normalize(item, s, asof)
+                    # Deduplicate by ID
+                    if normalized["id"] not in seen_ids:
+                        per_sym[s].append(normalized)
+                        seen_ids.add(normalized["id"])
             
             # Rate limit protection
             time.sleep(13)
@@ -96,13 +134,48 @@ def ingest_daily(asof: str, symbols: list[str], out_dir="news/parsed"):
         except Exception as e:
             logger.error(f"Error fetching news for batch {b}: {e}")
     
+    # Cache the raw data
+    if all_data:
+        cache_file.parent.mkdir(parents=True, exist_ok=True)
+        with cache_file.open('w') as f:
+            json.dump(all_data, f)
+        logger.info(f"Cached raw data to {cache_file}")
+    
     # Write to files
     for s, arr in per_sym.items():
         if arr:
             write_jsonl(arr, f"{out_dir}/{asof}/{s}.jsonl")
             logger.info(f"Wrote {len(arr)} news items for {s}")
         else:
-            logger.warning(f"No news items found for {s}")
+            # Create empty file for symbols with no news
+            empty_path = f"{out_dir}/{asof}/{s}.jsonl"
+            pathlib.Path(empty_path).parent.mkdir(parents=True, exist_ok=True)
+            pathlib.Path(empty_path).touch()
+            logger.warning(f"No news items found for {s}, created empty file")
+    
+    return per_sym
+
+def _process_cached_data(cached_data, symbols, asof, out_dir):
+    """Process cached API data."""
+    per_sym = {s: [] for s in symbols}
+    
+    for data in cached_data:
+        for item in data.get("feed", []):
+            got = [t.get("ticker") for t in item.get("ticker_sentiment", []) 
+                   if isinstance(t, dict)]
+            for s in set(got).intersection(symbols):
+                per_sym[s].append(normalize(item, s, asof))
+    
+    # Write to files
+    for s, arr in per_sym.items():
+        if arr:
+            write_jsonl(arr, f"{out_dir}/{asof}/{s}.jsonl")
+            logger.info(f"Wrote {len(arr)} news items for {s} from cache")
+        else:
+            empty_path = f"{out_dir}/{asof}/{s}.jsonl"
+            pathlib.Path(empty_path).parent.mkdir(parents=True, exist_ok=True)
+            pathlib.Path(empty_path).touch()
+            logger.warning(f"No cached news for {s}, created empty file")
     
     return per_sym
 
