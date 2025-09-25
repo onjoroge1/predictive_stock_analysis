@@ -1,6 +1,6 @@
 {
   "symbol": "UBER",
-  "timestamp": "2025-09-25T02:47:31.855217+00:00",
+  "timestamp": "2025-09-25T03:36:43.797287+00:00",
   "current_price": 97.8,
   "interval": "1day",
   "horizons": [
@@ -74,7 +74,30 @@
   },
   "metrics": null,
   "trading_decision": {
-    "error": "'NoneType' object has no attribute 'get'"
+    "decision": {
+      "decision": "PASS",
+      "size": 0.0,
+      "reason": "system_error",
+      "details": "'NoneType' object has no attribute 'get'"
+    },
+    "context": {
+      "llm": {
+        "schema": "ai_trade.v1",
+        "action": "PASS",
+        "entry_price": 97.8,
+        "stop_loss": null,
+        "take_profit": null,
+        "confidence": 0.0,
+        "uncertainty": "HIGH",
+        "risk_reward": null,
+        "rationales": [
+          "System error: 'NoneType' object has no attribute 'get'"
+        ],
+        "risk_flags": [
+          "system_error"
+        ]
+      }
+    }
   },
   "data_freshness": "cached",
   "model_version": "v1",

@@ -280,7 +280,16 @@ class RealTimePredictionService:
                 asof = current_time.strftime('%Y-%m-%d')
                 
                 decision_result = self.decision_engine.run_for_symbol(symbol, asof, model_data)
-                trading_decision = decision_result
+                
+                # Extract decision and ensure enhanced format is properly placed for UI
+                trading_decision = {
+                    'decision': decision_result.get('decision', {}),
+                    'context': {
+                        'llm': decision_result.get('context', {}).get('llm', {})
+                    },
+                    'symbol': decision_result.get('symbol', symbol),
+                    'asof': decision_result.get('asof', asof)
+                }
                 
                 logger.info(f"Generated trading decision for {symbol}: {decision_result.get('decision', {}).get('decision', 'N/A')}")
                 

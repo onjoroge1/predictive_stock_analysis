@@ -77,16 +77,26 @@ class DecisionEngine:
             from src.load_fundamentals import get_recent_fundamentals
             fundamentals = get_recent_fundamentals(symbol)
             
-            # 6. LLM analysis
-            llm_result = call_llm(
-                symbol=symbol,
-                asof=asof,
-                price_ctx=self._extract_price_context(model_data),
-                model_ctx=model_ctx,
-                regime_ctx={"atr_pct_14": model_data.get("atr_pct_14", 0.025), "regime": regime_ctx},
-                news_items=news_items,
-                fundamentals=fundamentals
-            )
+            # 6. LLM analysis with safety checks
+            try:
+                llm_result = call_llm(
+                    symbol=symbol,
+                    asof=asof,
+                    price_ctx=self._extract_price_context(model_data),
+                    model_ctx=model_ctx,
+                    regime_ctx={"atr_pct_14": model_data.get("atr_pct_14", 0.025), "regime": regime_ctx},
+                    news_items=news_items,
+                    fundamentals=fundamentals
+                )
+                
+                # Ensure LLM result has required schema
+                if not llm_result or not isinstance(llm_result, dict):
+                    logger.warning(f"LLM returned invalid result for {symbol}, using fallback")
+                    llm_result = self._create_fallback_llm_result(model_data.get("close", 100.0))
+                    
+            except Exception as e:
+                logger.error(f"LLM analysis failed for {symbol}: {e}")
+                llm_result = self._create_fallback_llm_result(model_data.get("close", 100.0))
             
             # 7. Health metrics
             health_ctx = self._extract_health_metrics(model_data)
