@@ -11,13 +11,11 @@
   "uncertainty": "MED",
   "risk_reward": null,
   "rationales": [
-    "Model suggests a minor positive return with y_ens_ret_h10 of +0.0014 but lacks strong directional bias with p_up_h10 at 0.522.",
-    "High volatility and choppy trend increase uncertainty despite reasonable model health metrics.",
-    "Recent news does not strongly favor an upward or downward movement for UBER."
+    "Model health is not optimal: mae_model_h10 (0.0250) is not significantly better than mae_flat_h10 (0.0300) and mae_slope_h10 (0.0300).",
+    "Coverage is at 0.80, which is above the minimum threshold but does not indicate high confidence.",
+    "The trend is choppy, combined with high volatility, increasing uncertainty.",
+    "Risk-reward constraints make suitable trade setups challenging."
   ],
-  "risk_flags": [
-    "High volatility environment",
-    "Choppy trend pattern"
-  ],
+  "risk_flags": [],
   "supporting_news_ids": []
 }

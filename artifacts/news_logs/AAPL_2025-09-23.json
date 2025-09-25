@@ -7,23 +7,17 @@
   "entry_price": 252.31,
   "stop_loss": null,
   "take_profit": null,
-  "confidence": 0.25,
+  "confidence": 0.3,
   "uncertainty": "MED",
   "risk_reward": null,
   "rationales": [
-    "y_ens_ret_h10 slightly negative, suggesting expected return is less favorable.",
-    "p_up_h10 below 0.50, indicating lower probability of upside.",
-    "MAE model factors not outperforming baselines, suggesting limited edge.",
-    "Fundamental PE ratio is relatively high compared to market norms, indicating potential overvaluation.",
-    "Trend is currently up, but model returns do not confirm strong continuity.",
-    "ATR and risk reward constraints are challenging given current price dynamics."
+    "y_ens_ret_h10 is negative, suggesting downside.",
+    "p_up_h10 is below 0.50, indicating a less than even chance for upside.",
+    "coverage_h10 is at threshold, creating increased uncertainty."
   ],
-  "risk_flags": [],
-  "supporting_news_ids": [
-    "av-96aeb068757d",
-    "av-7e677b41bc80",
-    "av-ed06d7c7d384",
-    "av-6e48bc112517",
-    "av-0fa1a09bdd86"
-  ]
+  "risk_flags": [
+    "Model expectation is negative.",
+    "Uncertainty is MED"
+  ],
+  "supporting_news_ids": []
 }

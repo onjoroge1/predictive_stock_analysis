@@ -63,7 +63,7 @@ class RealTimePredictionService:
             # Return default config for daily data
             return {
                 'data': {'interval': '1day', 'history_days': 3650, 'tz': 'America/New_York',
-                        'symbols': ['AAPL', 'MSFT', 'UBER', 'GOOGL', 'TSLA']},
+                        'symbols': ['AAPL', 'MSFT', 'UBER', 'GOOGL', 'TSLA', 'SOFI', 'AMZN']},
                 'labels': {'horizons': [5, 10, 20], 'target': 'future_return'},
                 'features': {'window': 128},
                 'thresholds': {'bullish_prob': 0.62, 'max_band_width_mult': 1.25}

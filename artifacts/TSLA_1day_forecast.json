@@ -1,7 +1,7 @@
 {
   "symbol": "TSLA",
-  "timestamp": "2025-09-25T03:41:24.530210+00:00",
-  "current_price": 425.85001,
+  "timestamp": "2025-09-25T16:44:38.746533+00:00",
+  "current_price": 442.79001,
   "interval": "1day",
   "horizons": [
     5,
@@ -14,11 +14,11 @@
       "direction_pred": 0,
       "confidence": 0.22151309316505097,
       "expected_return": -0.005537827329126274,
-      "predicted_price": 423.49172617651334,
-      "band_p10": 418.23306076187794,
-      "band_p50": 588.3331081671869,
-      "band_p90": 843.6272772349779,
-      "band_width_norm": 0.9989296852971776,
+      "predicted_price": 440.33791538155793,
+      "band_p10": 434.8700641267627,
+      "band_p50": 611.7365662353272,
+      "band_p90": 877.1861494687969,
+      "band_width_norm": 0.9989296852971777,
       "horizon_days": 5
     },
     "h10": {
@@ -26,78 +26,67 @@
       "direction_pred": 0,
       "confidence": 0.6675738471318121,
       "expected_return": -0.016689346178295303,
-      "predicted_price": 418.7428517630795,
-      "band_p10": 386.00262923290967,
-      "band_p50": 488.3433893894067,
-      "band_p90": 795.5228199049453,
-      "band_width_norm": 0.9616535894223313,
+      "predicted_price": 435.40013423881913,
+      "band_p10": 401.35752975106504,
+      "band_p50": 507.7693300304707,
+      "band_p90": 827.168132227915,
+      "band_width_norm": 0.9616535894223311,
       "horizon_days": 10
     },
     "h20": {
-      "probability_up": 0.08581671925312669,
+      "probability_up": 0.07135829828275266,
       "direction_pred": 0,
-      "confidence": 0.8283665614937467,
-      "expected_return": -0.02070916403734367,
-      "predicted_price": 417.03101228760556,
-      "band_p10": 438.8884589172742,
-      "band_p50": 452.81924558893826,
-      "band_p90": 713.5013144106857,
-      "band_width_norm": 0.6448581637779263,
+      "confidence": 0.8572834034344947,
+      "expected_return": -0.02143208508586237,
+      "predicted_price": 433.30009683051014,
+      "band_p10": 449.74540418429564,
+      "band_p50": 464.2196543860873,
+      "band_p90": 735.0713712472362,
+      "band_width_norm": 0.6443821238490467,
       "horizon_days": 20
     },
     "regime": {
       "vol": "high",
       "trend": "up",
-      "r2": 0.7923614079806766
+      "r2": 0.854914813811018
     },
-    "band_width_norm_h10": 0.9616535894223313
+    "band_width_norm_h10": 0.9616535894223311
   },
   "baselines": {
     "h5": {
-      "flat": 425.85001,
-      "slope": 455.0653103157894,
+      "flat": 442.79001,
+      "slope": 475.0029807518797,
       "flat_return": 0.0,
-      "slope_return": 0.06860467213747258
+      "slope_return": 0.07274999440904213
     },
     "h10": {
-      "flat": 425.85001,
-      "slope": 484.28061063157884,
+      "flat": 442.79001,
+      "slope": 507.21595150375936,
       "flat_return": 0.0,
-      "slope_return": 0.13720934427494516
+      "slope_return": 0.14549998881808412
     },
     "h20": {
-      "flat": 425.85001,
-      "slope": 542.7112112631578,
+      "flat": 442.79001,
+      "slope": 571.6418930075188,
       "flat_return": 0.0,
-      "slope_return": 0.2744186885498906
+      "slope_return": 0.2909999776361684
     }
   },
   "metrics": null,
   "trading_decision": {
     "decision": {
-      "decision": "PASS",
+      "decision": "NO-TRADE",
       "size": 0.0,
-      "reason": "system_error",
-      "details": "'NoneType' object has no attribute 'get'"
+      "stop_pct": 0.0,
+      "tp_pct": 0.0,
+      "final_score": null,
+      "reason": "low_prob p_up=0.166"
     },
     "context": {
-      "llm": {
-        "schema": "ai_trade.v1",
-        "action": "PASS",
-        "entry_price": 425.85001,
-        "stop_loss": null,
-        "take_profit": null,
-        "confidence": 0.0,
-        "uncertainty": "HIGH",
-        "risk_reward": null,
-        "rationales": [
-          "System error: 'NoneType' object has no attribute 'get'"
-        ],
-        "risk_flags": [
-          "system_error"
-        ]
-      }
-    }
+      "llm": {}
+    },
+    "symbol": "TSLA",
+    "asof": "2025-09-23"
   },
   "data_freshness": "cached",
   "model_version": "v1",

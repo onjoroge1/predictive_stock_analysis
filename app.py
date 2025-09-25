@@ -244,6 +244,11 @@ def create_forecast_card(symbol: str, prediction_data: Dict) -> None:
     trading_decision = prediction_data.get('trading_decision', {})
     llm_data = trading_decision.get('context', {}).get('llm', {})
     
+    # Load Decision Bundle results
+    asof_date = prediction_data.get('timestamp', pd.Timestamp.now().strftime('%Y-%m-%d'))[:10]
+    decision_bundle, bundle_status = load_decision_bundle(asof_date, symbol)
+    policy_decision = decision_bundle.get('decision', {}) if decision_bundle else {}
+    
     st.markdown("### 🤖 AI Trading Decision")
     
     # Check if we have enhanced format (ai_trade.v1) or need to fallback
@@ -301,6 +306,41 @@ def create_forecast_card(symbol: str, prediction_data: Dict) -> None:
             
             uncertainty_emoji = {"LOW": "🟢", "MED": "🟡", "HIGH": "🔴"}.get(uncertainty, "🟡")
             st.metric("**Uncertainty**", f"{uncertainty_emoji} {uncertainty}")
+            
+        # Show Decision Bundle Results if available
+        if policy_decision:
+            st.markdown("---")
+            st.markdown("**📊 Policy Decision Results:**")
+            
+            dcol1, dcol2, dcol3, dcol4 = st.columns(4)
+            
+            with dcol1:
+                policy_action = policy_decision.get('decision', 'NO-TRADE')
+                action_emoji = {"LONG": "🟢", "SHORT": "🔴", "NO-TRADE": "⚪"}.get(policy_action, "⚪")
+                st.metric("**Policy Action**", f"{action_emoji} {policy_action}")
+                
+            with dcol2:
+                position_size = policy_decision.get('size', 0.0)
+                st.metric("**Position Size**", f"{position_size:.2f}")
+                
+            with dcol3:
+                stop_pct = policy_decision.get('stop_pct', 0.0) * 100
+                st.metric("**Stop Loss**", f"{stop_pct:.2f}%")
+                
+            with dcol4:
+                tp_pct = policy_decision.get('tp_pct', 0.0) * 100
+                st.metric("**Take Profit**", f"{tp_pct:.2f}%")
+                
+            # Show enhanced reason and final score
+            reason = policy_decision.get('reason', 'N/A')
+            final_score = policy_decision.get('final_score')
+            
+            rcol1, rcol2 = st.columns(2)
+            with rcol1:
+                if final_score is not None:
+                    st.metric("**Final Score**", f"{final_score:.3f}")
+            with rcol2:
+                st.metric("**Decision Reason**", reason)
         
         # Risk/Reward ratio if available
         if risk_reward and risk_reward > 0:
@@ -351,6 +391,33 @@ def create_forecast_card(symbol: str, prediction_data: Dict) -> None:
             
         with col3:
             st.metric("Status", "Basic Mode", help="Using fallback display")
+            
+        # Show Decision Bundle Results in fallback mode too
+        if policy_decision:
+            st.markdown("---")
+            st.markdown("**📊 Policy Decision Results:**")
+            
+            dcol1, dcol2, dcol3 = st.columns(3)
+            
+            with dcol1:
+                policy_action = policy_decision.get('decision', 'NO-TRADE')
+                action_emoji = {"LONG": "🟢", "SHORT": "🔴", "NO-TRADE": "⚪"}.get(policy_action, "⚪")
+                st.metric("**Policy Action**", f"{action_emoji} {policy_action}")
+                position_size = policy_decision.get('size', 0.0)
+                st.metric("**Position Size**", f"{position_size:.2f}")
+                
+            with dcol2:
+                stop_pct = policy_decision.get('stop_pct', 0.0) * 100
+                tp_pct = policy_decision.get('tp_pct', 0.0) * 100
+                st.metric("**Stop Loss**", f"{stop_pct:.2f}%")
+                st.metric("**Take Profit**", f"{tp_pct:.2f}%")
+                
+            with dcol3:
+                reason = policy_decision.get('reason', 'N/A')
+                final_score = policy_decision.get('final_score')
+                st.metric("**Decision Reason**", reason)
+                if final_score is not None:
+                    st.metric("**Final Score**", f"{final_score:.3f}")
     
     st.markdown("---")
     
