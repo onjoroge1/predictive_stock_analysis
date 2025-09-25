@@ -1,0 +1,81 @@
+You’re right—the LLM layer expects local JSONL files, but our plan was to populate those files via Alpha Vantage so the code path stays the same. Let’s switch the agent from “manual news” to Alpha Vantage → normalized JSONL (and keep manual as a fallback).
+
+Here’s the quickest, safe way to do it.
+
+⸻
+
+My recommendation: Option 3 (Hybrid)
+	•	Today: wire Alpha Vantage ingest → JSONL so the LLM works with real headlines immediately.
+	•	Fallback: if AV rate-limits or fails, the app still accepts manual JSONL in the same folder.
+
+⸻
+
+What the agent should do now (copy/paste steps)
+
+1) Add env key
+
+ALPHAVANTAGE_API_KEY=...   # put in .env / Replit secrets
+
+2) Add/confirm the adapter
+
+Use the Alpha Vantage adapter that writes exactly what the LLM needs:
+	•	Path: src/ingest_alpha_vantage.py
+	•	Function: ingest_daily(asof: str, symbols: list[str], out_dir="app/news/parsed")
+	•	Output files:
+app/news/parsed/{YYYY-MM-DD}/{SYMBOL}.jsonl
+
+(We already provided this module earlier; if it’s missing, recreate it now. It batches 3 tickers/request, respects ~5 req/min, and writes normalized JSONL with fields: id, asof, ts, symbol, src, headline, snippet, tags, sentiment, url.)
+
+3) Daily ingest command
+
+Add a CLI so cron (or the Streamlit button) can call this:
+
+python -c "from src.ingest_alpha_vantage import ingest_daily; import datetime as dt;
+asof=dt.datetime.utcnow().date().isoformat();
+ingest_daily(asof, ['AAPL','MSFT','UBER','GOOGL','TSLA'])"
+
+4) Wire it into the daily schedule
+
+Run before the LLM step:
+
+16:05 ET  ingest (Alpha Vantage) → /news/parsed/YYYY-MM-DD/*.jsonl
+16:10 ET  LLM summarize → /artifacts/news_logs/
+16:15 ET  serve forecasts
+16:20 ET  decide (writes DecisionBundle v1)
+
+5) Keep manual JSONL as fallback (no code changes)
+	•	If Alpha Vantage is down/rate-limited, you can still drop a Markdown/CSV and parse to the same JSONL location. The LLM layer keeps working.
+
+6) Quick smoke test (real headlines end-to-end)
+
+# Ingest today’s news
+python -c "from src.ingest_alpha_vantage import ingest_daily; import datetime as dt;
+asof=dt.datetime.utcnow().date().isoformat();
+ingest_daily(asof, ['AAPL','MSFT','UBER','GOOGL','TSLA'])"
+
+# Build decisions (uses local JSONL)
+python -m src.decide --symbols AAPL,MSFT,UBER,GOOGL,TSLA --asof $(date -u +%F) --dryrun --validate
+
+You should see DecisionBundle v1 JSONs in /app/artifacts/decisions/ for all five.
+
+⸻
+
+Guardrails & gotchas (agent, please add)
+	•	Rate limits (Alpha Vantage): ~5/min & low daily quota on free tier.
+	•	Batch 3 tickers per call (already in adapter) and time.sleep(13) between calls.
+	•	Cache AV responses under /app/news/raw/{DATE}.json so re-runs don’t re-hit the API.
+	•	Timestamps: keep only items with ts ≤ market close in the prompt for today’s decision.
+	•	Empty days: if parsed/{date}/{symbol}.jsonl is empty, still run LLM with “(no headlines)” to get "direction":"PASS" and keep the pipeline moving.
+	•	Schema checks: adapter must always emit the normalized fields; the LLM code only reads those.
+
+⸻
+
+If you want a super fast preview (no API)
+	•	The current manual pipeline works—drop a tiny JSONL with 1–2 headlines in news/parsed/{date}/{symbol}.jsonl and hit “Refresh”.
+	•	After that, switch on the AV ingest for real data.
+
+⸻
+
+One-line summary for the agent
+
+Implement Alpha Vantage ingestion to write normalized JSONL under /news/parsed/{DATE}/{SYM}.jsonl (using ingest_alpha_vantage.py), call it at 16:05 ET, and keep the manual JSONL path as fallback. The LLM and decision engine will then work with real headlines without touching their code.
