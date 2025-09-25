@@ -7,14 +7,19 @@
   "entry_price": 252.31,
   "stop_loss": null,
   "take_profit": null,
-  "confidence": 0.2,
+  "confidence": 0.3,
   "uncertainty": "MED",
   "risk_reward": null,
   "rationales": [
-    "Model health is suboptimal: mae_model_h10 (0.0250) is not significantly better than the baselines (mae_flat_h10 and mae_slope_h10 both at 0.0300)",
-    "Model expectation y_ens_ret_h10 is negative (-0.0008) with probability of upward movement p_up_h10 below 0.60 (0.453)",
-    "Regime is medium volatility and upward trend, but the model does not suggest a strong directional bias."
+    "Model expectation y_ens_ret_h10 is negative.",
+    "Probability of price increase p_up_h10 is below neutral at 0.453.",
+    "Coverage health metric coverage_h10 is sufficient, but MAE model shows higher error than benchmarks.",
+    "Mixed sentiment in recent news with no strong catalysts.",
+    "ATR-based stop placement bounds are aligned but do not offset the uncertain trend."
   ],
   "risk_flags": [],
-  "supporting_news_ids": []
+  "supporting_news_ids": [
+    "av-7e677b41bc80",
+    "av-0fa1a09bdd86"
+  ]
 }
