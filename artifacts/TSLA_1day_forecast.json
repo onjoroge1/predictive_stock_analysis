@@ -1,6 +1,6 @@
 {
   "symbol": "TSLA",
-  "timestamp": "2025-09-25T02:49:43.030769+00:00",
+  "timestamp": "2025-09-25T03:17:23.955956+00:00",
   "current_price": 425.85001,
   "interval": "1day",
   "horizons": [
@@ -74,7 +74,18 @@
   },
   "metrics": null,
   "trading_decision": {
-    "error": "'NoneType' object has no attribute 'get'"
+    "decision": {
+      "decision": "PASS",
+      "size": 0.0,
+      "reason": "system_error",
+      "details": "'NoneType' object has no attribute 'get'"
+    },
+    "context": {
+      "llm": {
+        "direction": "PASS",
+        "confidence": 0.0
+      }
+    }
   },
   "data_freshness": "cached",
   "model_version": "v1",

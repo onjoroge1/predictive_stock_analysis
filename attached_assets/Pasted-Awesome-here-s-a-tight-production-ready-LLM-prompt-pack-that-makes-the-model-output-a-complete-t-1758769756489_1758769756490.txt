@@ -1,0 +1,160 @@
+Awesome — here’s a tight, production-ready LLM prompt pack that makes the model output a complete, tradable plan in strict JSON (no prose). It’s designed for your daily, post-close workflow and slots right into your DecisionBundle flow.
+
+⸻
+
+SYSTEM MESSAGE
+
+You are an equity analyst generating DAILY swing-trade proposals on end-of-day data.
+
+RULES
+- Output STRICT JSON only. No prose, no markdown.
+- Conform to the exact JSON schema provided by the user.
+- Use ONLY information available at or before the given market close (no future leakage).
+- If evidence is weak or contradictory, return "action":"PASS".
+- Risk:reward (take_profit vs stop_loss) must be >= 1.5 unless action is PASS.
+- Stops must be sane: 1.0%–5.0% from entry (or use the provided ATR bounds).
+- If uncertainty is HIGH or model underperforms baselines, lean PASS unless news/fundamentals are strongly aligned.
+- Prefer consistency with the model direction unless you have very strong contradictory evidence.
+
+STYLE
+- Be decisive but safe. Favor NO-TRADE when uncertain.
+- Keep rationales short, factual, and attributable (models / news / fundamentals).
+
+
+⸻
+
+USER MESSAGE TEMPLATE
+
+Paste this as your payload builder. Everything in {BRACES} is a variable you fill from your pipeline.
+
+TASK: Produce a swing-trade recommendation for the next {HORIZON_DAYS} trading days.
+DATE (asof): {ASOF_DATE}  # YYYY-MM-DD (market close)
+SYMBOL: {SYMBOL}
+
+PRICE CONTEXT
+- last_close: {LAST_CLOSE}        # e.g., 254.43
+- gap_open_pct_today: {GAP_OPEN_PCT}   # e.g., -0.8
+- atr_pct_14: {ATR_PCT_14}        # e.g., 2.1
+- atr_stop_bounds_pct: {ATR_STOP_MIN}-{ATR_STOP_MAX}  # e.g., 1.5-3.5
+
+MODEL CONTEXT (calibrated & return space)
+- p_up_h{H}: {P_UP}               # e.g., 0.453
+- y_ens_ret_h{H}: {Y_ENS_RET}     # expected return (e.g., -0.002)
+- bands_norm_h{H}: {BANDW_NORM}   # band width ÷ 1y median (e.g., 0.90)
+- coverage_h{H}: {COVERAGE}       # e.g., 0.82
+- health:
+  - mae_model_h{H}: {MAE_MODEL}
+  - mae_flat_h{H}: {MAE_FLAT}
+  - mae_slope_h{H}: {MAE_SLOPE}
+
+REGIME
+- vol: {REGIME_VOL}   # low|med|high
+- trend: {REGIME_TREND} # up|down|chop
+- r2_50: {R2_50}
+
+EVENTS
+- earnings_in_days: {EARNINGS_IN_DAYS}  # null or integer
+- large_gap_flag: {GAP_FLAG}            # true|false
+
+FUNDAMENTALS (optional but helpful)
+- pe: {PE}
+- market_cap_b: {MKT_CAP_B}
+- dividend_yield: {DIV_YLD}
+- sector: {SECTOR}
+- beta: {BETA}
+
+NEWS (≤ close; most recent first; keep to ≤12 items)
+{NEWS_LINES}
+# Each line like:
+# - [id:{ID}] {SRC}: "{HEADLINE}" (tags: {TAG1},{TAG2}) sentiment={SENTIMENT}
+
+OUTPUT SCHEMA (STRICT JSON ONLY)
+{
+  "schema": "ai_trade.v1",
+  "symbol": "{SYMBOL}",
+  "asof": "{ASOF_DATE}",
+  "horizon_days": {HORIZON_DAYS},
+  "action": "BUY|SELL|PASS",
+  "entry_price": {LAST_CLOSE},
+  "stop_loss": null,             # number if BUY/SELL else null
+  "take_profit": null,           # number if BUY/SELL else null
+  "confidence": 0.00,            # 0..1 (blend of model + news conviction)
+  "uncertainty": "LOW|MED|HIGH",
+  "risk_reward": null,           # e.g., 2.0 if trade, else null
+  "rationales": {RATS},          # up to 5 short bullets
+  "risk_flags": {FLAGS},         # e.g., ["earnings_soon","legal_overhang"]
+  "supporting_news_ids": {NEWS_IDS}  # list of ids you used, subset of provided
+}
+
+CONSTRAINTS
+- If "action":"PASS", set stop_loss, take_profit, risk_reward to null and confidence ≤ 0.35.
+- If trade (BUY/SELL):
+  - stop_loss must yield a distance 1.0%–5.0% from entry and within atr_stop_bounds_pct.
+  - take_profit must imply risk_reward ≥ 1.5.
+- "uncertainty" mapping guideline:
+  - bands_norm_h{H} ≤ 0.95 → "LOW"
+  - 0.95 < bands_norm_h{H} < 1.20 → "MED"
+  - ≥ 1.20 → "HIGH"
+- Favor direction with model expectation:
+  - If y_ens_ret_h{H} > 0 and p_up_h{H} ≥ 0.60 → bias BUY.
+  - If y_ens_ret_h{H} < 0 and p_up_h{H} ≤ 0.40 → bias SELL.
+- Health gate:
+  - If coverage_h{H} < 0.75 OR mae_model_h{H} ≥ min(mae_flat_h{H}, mae_slope_h{H}) → prefer "PASS" unless news is strongly aligned AND uncertainty is LOW.
+
+RETURN ONLY THE JSON. DO NOT WRITE ANY EXPLANATION.
+
+NEWS_LINES should be the top ~12 headlines you normalized to JSONL; convert them into the bullet format shown.
+RATS, FLAGS, NEWS_IDS are placeholders you don’t pre-fill — the LLM fills them.
+
+⸻
+
+OPTIONAL: One worked example (for your tests)
+
+Fill with your actual values when testing — here’s a toy example to show shape. Do not keep this in production prompts; use your live numbers.
+
+User (example snippet)
+
+TASK: Produce a swing-trade recommendation for the next 10 trading days.
+DATE (asof): 2025-09-25
+SYMBOL: AAPL
+...
+NEWS
+- [id:av-2025-09-25-AAPL-11023] Reuters: "Apple sees strong early demand for iPhone 17" (tags: product,smartphones) sentiment=0.31
+- [id:av-2025-09-25-AAPL-88231] Bloomberg: "Analyst raises AAPL target to $280" (tags: analyst,upgrade) sentiment=0.28
+...
+
+Expected model output (JSON only)
+
+{
+  "schema": "ai_trade.v1",
+  "symbol": "AAPL",
+  "asof": "2025-09-25",
+  "horizon_days": 10,
+  "action": "BUY",
+  "entry_price": 254.43,
+  "stop_loss": 249.34,
+  "take_profit": 264.69,
+  "confidence": 0.68,
+  "uncertainty": "LOW",
+  "risk_reward": 2.04,
+  "rationales": [
+    "Models: y_ens_ret_h10 slightly positive; 20d outlook stronger; p_up_h10=0.53 with low bands_norm",
+    "News: positive demand signals and analyst upgrade in last 24h",
+    "Regime: vol=med, trend=up (R2=0.36)",
+    "Fundamentals: sector momentum supportive; beta ~1.1"
+  ],
+  "risk_flags": ["earnings_soon"],
+  "supporting_news_ids": ["av-2025-09-25-AAPL-11023","av-2025-09-25-AAPL-88231"]
+}
+
+
+⸻
+
+Implementation tips
+	•	Use your existing band-width normalization to compute uncertainty label before the prompt, or let the LLM map it using the rule above.
+	•	If you already compute ATR-based stop bands in policy, you can pass atr_stop_bounds_pct to strongly anchor the LLM.
+	•	For SELL actions, the same rules apply (stops are above entry, TP below); your execution layer can handle sign.
+
+⸻
+
+If you’d like, I can also provide a tiny JSON validator for ai_trade.v1 and a transform that merges this LLM output back into your DecisionBundle so the Streamlit card shows Action / Entry / Stop / TP / Rationale automatically.

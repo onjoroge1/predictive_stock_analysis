@@ -164,18 +164,21 @@ def sync_symbol(symbol: str, interval: str, lookback_days: int,
     
     # Combine with cached data
     if cached_df is not None and not cached_df.empty:
+        # Ensure both dataframes have consistent timezone before concat
+        cached_df = align_timezone(cached_df, tz)
+        new_df = align_timezone(new_df, tz)
+        
         # Remove any overlap
         new_df = new_df[~new_df.index.isin(cached_df.index)]
         df = pd.concat([cached_df, new_df]).sort_index()
     else:
         df = new_df
+        # Align timezone for single dataframe
+        df = align_timezone(df, tz)
     
     # Remove duplicates and clean
     df = df[~df.index.duplicated(keep='last')]
     df = df.dropna(subset=['open', 'high', 'low', 'close'])
-    
-    # Align timezone
-    df = align_timezone(df, tz)
     
     # Forward fill missing timestamps during market hours
     # Convert interval to pandas frequency

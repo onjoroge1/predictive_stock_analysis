@@ -286,7 +286,7 @@ class RealTimePredictionService:
                 
             except Exception as e:
                 logger.error(f"Trading decision failed for {symbol}: {e}")
-                # Provide a normalized fallback decision object (no error field)
+                # Provide a normalized fallback decision object (ai_trade.v1 format)
                 trading_decision = {
                     "decision": {
                         "decision": "PASS",
@@ -296,8 +296,16 @@ class RealTimePredictionService:
                     },
                     "context": {
                         "llm": {
-                            "direction": "PASS",
-                            "confidence": 0.0
+                            "schema": "ai_trade.v1",
+                            "action": "PASS",
+                            "entry_price": current_price,
+                            "stop_loss": None,
+                            "take_profit": None,
+                            "confidence": 0.0,
+                            "uncertainty": "HIGH",
+                            "risk_reward": None,
+                            "rationales": [f"System error: {str(e)[:100]}"],
+                            "risk_flags": ["system_error"]
                         }
                     }
                 }

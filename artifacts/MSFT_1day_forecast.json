@@ -1,7 +1,7 @@
 {
   "symbol": "MSFT",
-  "timestamp": "2025-09-25T03:01:47.588897+00:00",
-  "current_price": 509.23001,
+  "timestamp": "2025-09-25T03:30:36.436021+00:00",
+  "current_price": 510.14999,
   "interval": "1day",
   "horizons": [
     5,
@@ -10,15 +10,15 @@
   ],
   "predictions": {
     "h5": {
-      "probability_up": 0.6034907982983673,
+      "probability_up": 0.6069824314327471,
       "direction_pred": 1,
-      "confidence": 0.20698159659673454,
-      "expected_return": 0.005174539914918364,
-      "predicted_price": 511.86504101261926,
-      "band_p10": 629.322528427542,
-      "band_p50": 820.7708832343513,
-      "band_p90": 1124.6653516018862,
-      "band_width_norm": 0.9727290486559191,
+      "confidence": 0.2139648628654942,
+      "expected_return": 0.005349121571637356,
+      "predicted_price": 512.8788443162796,
+      "band_p10": 632.3597535784976,
+      "band_p50": 824.1872922697924,
+      "band_p90": 1128.683656041994,
+      "band_width_norm": 0.9728979950847327,
       "horizon_days": 5
     },
     "h10": {
@@ -26,11 +26,11 @@
       "direction_pred": 1,
       "confidence": 0.10450777673097633,
       "expected_return": 0.0026126944182744086,
-      "predicted_price": 510.56047240474487,
-      "band_p10": 566.1965924418226,
-      "band_p50": 792.5194785359857,
-      "band_p90": 1076.7570648465676,
-      "band_width_norm": 1.0026126944182747,
+      "predicted_price": 511.48285603135577,
+      "band_p10": 567.2194888361546,
+      "band_p50": 793.9512521069572,
+      "band_p90": 1078.7023448675104,
+      "band_width_norm": 1.0026126944182745,
       "horizon_days": 10
     },
     "h20": {
@@ -38,38 +38,38 @@
       "direction_pred": 1,
       "confidence": 0.11433485608475524,
       "expected_return": 0.0028583714021188813,
-      "predicted_price": 510.6855784976847,
-      "band_p10": 578.1834984879076,
-      "band_p50": 795.2229488075734,
-      "band_p90": 1088.8690769855923,
+      "predicted_price": 511.6081881422072,
+      "band_p10": 579.2280505459038,
+      "band_p50": 796.6596064948217,
+      "band_p90": 1090.836238688111,
       "band_width_norm": 1.0028583714021189,
       "horizon_days": 20
     },
     "regime": {
       "vol": "med",
       "trend": "chop",
-      "r2": 0.2243326244525299
+      "r2": 0.20958904052288424
     },
-    "band_width_norm_h10": 1.0026126944182747
+    "band_width_norm_h10": 1.0026126944182745
   },
   "baselines": {
     "h5": {
-      "flat": 509.23001,
-      "slope": 511.6309120263157,
+      "flat": 510.14999,
+      "slope": 512.4525834736842,
       "flat_return": 0.0,
-      "slope_return": 0.0047147693167488135
+      "slope_return": 0.004513561734430631
     },
     "h10": {
-      "flat": 509.23001,
-      "slope": 514.0318140526314,
+      "flat": 510.14999,
+      "slope": 514.7551769473683,
       "flat_return": 0.0,
-      "slope_return": 0.009429538633497627
+      "slope_return": 0.009027123468861262
     },
     "h20": {
-      "flat": 509.23001,
-      "slope": 518.8336181052628,
+      "flat": 510.14999,
+      "slope": 519.3603638947366,
       "flat_return": 0.0,
-      "slope_return": 0.018859077266995254
+      "slope_return": 0.018054246937722302
     }
   },
   "metrics": null,
@@ -82,8 +82,20 @@
     },
     "context": {
       "llm": {
-        "direction": "PASS",
-        "confidence": 0.0
+        "schema": "ai_trade.v1",
+        "action": "PASS",
+        "entry_price": 510.14999,
+        "stop_loss": null,
+        "take_profit": null,
+        "confidence": 0.0,
+        "uncertainty": "HIGH",
+        "risk_reward": null,
+        "rationales": [
+          "System error: 'NoneType' object has no attribute 'get'"
+        ],
+        "risk_flags": [
+          "system_error"
+        ]
       }
     }
   },

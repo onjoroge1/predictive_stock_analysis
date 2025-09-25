@@ -240,74 +240,119 @@ def create_forecast_card(symbol: str, prediction_data: Dict) -> None:
     
     st.markdown("---")
     
-    # LLM Trading Decision (always show with fallbacks)
+    # Enhanced AI Trading Decision Display
     trading_decision = prediction_data.get('trading_decision', {})
-    
-    # Ensure we always have a valid decision object
-    if not trading_decision or trading_decision.get('error'):
-        # Create fallback decision object
-        trading_decision = {
-            'decision': {'decision': 'PASS', 'size': 0.0},
-            'context': {'llm': {'direction': 'PASS', 'confidence': 0.0}}
-        }
-    
-    decision = trading_decision.get('decision', {})
     llm_data = trading_decision.get('context', {}).get('llm', {})
     
     st.markdown("### 🤖 AI Trading Decision")
     
-    col1, col2, col3, col4 = st.columns(4)
-    
-    with col1:
+    # Check if we have enhanced format (ai_trade.v1) or need to fallback
+    if llm_data.get('schema') == 'ai_trade.v1' or (llm_data.get('action') and llm_data.get('entry_price')):
+        # Enhanced Professional Format Display
+        action = llm_data.get('action', 'PASS')
+        entry_price = llm_data.get('entry_price', 0.0)
+        stop_loss = llm_data.get('stop_loss')
+        take_profit = llm_data.get('take_profit')
+        confidence = llm_data.get('confidence', 0.0)
+        uncertainty = llm_data.get('uncertainty', 'HIGH')
+        risk_reward = llm_data.get('risk_reward')
+        rationales = llm_data.get('rationales', [])
+        
+        # Calculate percentages for display (handle both BUY and SELL)
+        if action == 'SELL':
+            stop_pct = ((stop_loss - entry_price) / entry_price * 100) if stop_loss and entry_price > 0 else 0
+            target_pct = ((entry_price - take_profit) / entry_price * 100) if take_profit and entry_price > 0 else 0
+        else:  # BUY or PASS
+            stop_pct = ((entry_price - stop_loss) / entry_price * 100) if stop_loss and entry_price > 0 else 0
+            target_pct = ((take_profit - entry_price) / entry_price * 100) if take_profit and entry_price > 0 else 0
+        
+        # Action header with color coding
+        action_color = {
+            'BUY': '🟢',
+            'SELL': '🔴', 
+            'PASS': '⚪'
+        }.get(action, '⚪')
+        
+        st.markdown(f"""
+        <div style="background: linear-gradient(90deg, #f8f9fa, #e9ecef); padding: 20px; border-radius: 10px; border-left: 4px solid {'#28a745' if action=='BUY' else '#dc3545' if action=='SELL' else '#6c757d'};">
+            <h4 style="margin: 0; color: #343a40;">
+                {action_color} <strong>{action} {symbol}</strong>
+            </h4>
+        </div>
+        """, unsafe_allow_html=True)
+        
+        # Trading details in columns
+        col1, col2, col3 = st.columns(3)
+        
+        with col1:
+            if entry_price > 0:
+                st.metric("**Entry Price**", f"${entry_price:.2f}", help="Last close price")
+            if stop_loss:
+                st.metric("**Stop-Loss**", f"${stop_loss:.2f} ({stop_pct:+.1f}%)")
+                
+        with col2:
+            if take_profit:
+                st.metric("**Target**", f"${take_profit:.2f} (+{target_pct:.1f}%)")
+            st.metric("**Horizon**", "10 days", help="Swing trade timeframe")
+                
+        with col3:
+            confidence_color = "🟢" if confidence >= 0.7 else "🟡" if confidence >= 0.4 else "🔴"
+            st.metric("**Confidence**", f"{confidence:.0%} (ML+LLM)", help="Model calibrated + LLM adjusted")
+            
+            uncertainty_emoji = {"LOW": "🟢", "MED": "🟡", "HIGH": "🔴"}.get(uncertainty, "🟡")
+            st.metric("**Uncertainty**", f"{uncertainty_emoji} {uncertainty}")
+        
+        # Risk/Reward ratio if available
+        if risk_reward and risk_reward > 0:
+            st.markdown(f"**Risk:Reward Ratio:** {risk_reward:.1f}:1")
+            
+        # Enhanced rationale with emojis and categories
+        if rationales:
+            st.markdown("**Rationale:**")
+            for i, rationale in enumerate(rationales[:4], 1):
+                # Add category emojis based on content
+                if any(word in rationale.lower() for word in ['model', 'prediction', 'probability']):
+                    emoji = "📊"
+                elif any(word in rationale.lower() for word in ['news', 'headline', 'analyst']):
+                    emoji = "📰"
+                elif any(word in rationale.lower() for word in ['fundamental', 'pe', 'earnings', 'sector']):
+                    emoji = "💼"
+                elif any(word in rationale.lower() for word in ['stop', 'risk', 'volatility']):
+                    emoji = "🛡️"
+                else:
+                    emoji = "•"
+                    
+                st.markdown(f"{emoji} {rationale}")
+                
+    else:
+        # Fallback to simpler display for old format
+        decision = trading_decision.get('decision', {})
+        
         # Handle both dict and str decision formats
         if isinstance(decision, str):
             decision_dir = decision
         else:
-            decision_dir = decision.get('decision', 'NO-TRADE') if isinstance(decision, dict) else 'NO-TRADE'
-        decision_color = {
-            'LONG': 'bullish',
-            'SHORT': 'bearish', 
-            'NO-TRADE': 'neutral'
-        }.get(decision_dir, 'neutral')
+            decision_dir = decision.get('decision', 'PASS') if isinstance(decision, dict) else 'PASS'
+            
+        col1, col2, col3 = st.columns(3)
         
-        st.markdown(f"""
-        <div class="metric-card {decision_color}">
-            <div style="font-size: 1.1rem; font-weight: bold;">
-                {decision_dir}
-            </div>
-            <div style="font-size: 0.9rem;">
-                AI Decision
-            </div>
-        </div>
-        """, unsafe_allow_html=True)
+        with col1:
+            decision_color = {
+                'LONG': 'success',
+                'SHORT': 'error', 
+                'PASS': 'secondary'
+            }.get(decision_dir, 'secondary')
+            
+            st.markdown(f"**Action:** :{decision_color}[{decision_dir}]")
             
         with col2:
-            size = decision.get('size', 0.0) if isinstance(decision, dict) else 0.0
-            st.metric("Position Size", f"{size:.2f}" if size > 0 else "—")
-            
-        with col3:
-            llm_dir = llm_data.get('direction', 'PASS')
             llm_conf = llm_data.get('confidence', 0.0)
-            st.metric("LLM Signal", f"{llm_dir}")
             st.metric("LLM Confidence", f"{llm_conf:.1%}")
             
-        with col4:
-            stop_pct = decision.get('stop_pct', 0.0) if isinstance(decision, dict) else 0.0
-            tp_pct = decision.get('tp_pct', 0.0) if isinstance(decision, dict) else 0.0
-            if stop_pct > 0:
-                st.metric("Stop Loss", f"{stop_pct:.1%}")
-            if tp_pct > 0:
-                st.metric("Take Profit", f"{tp_pct:.1%}")
-        
-        # Show reasoning if available
-        rationales = llm_data.get('rationales', [])
-        if rationales:
-            with st.expander("🧠 AI Reasoning"):
-                for i, reason in enumerate(rationales[:3], 1):  # Show top 3
-                    st.write(f"{i}. {reason}")
-        
-                    
-        st.markdown("---")
+        with col3:
+            st.metric("Status", "Basic Mode", help="Using fallback display")
+    
+    st.markdown("---")
     
     # Show fundamental data independently (moved outside decision conditional)
     fundamentals = get_recent_fundamentals(symbol)

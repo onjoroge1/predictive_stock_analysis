@@ -49,6 +49,11 @@ class DecisionEngine:
         try:
             logger.info(f"Running decision pipeline for {symbol} on {asof}")
             
+            # Validate input data
+            if not model_data:
+                logger.error(f"No model data provided for {symbol}")
+                return self._create_error_result(symbol, "No model data available")
+                
             # 1. Extract model outputs
             model_ctx = self._extract_model_context(model_data)
             
@@ -68,6 +73,10 @@ class DecisionEngine:
                 # Fallback to recent news if no news for exact date
                 news_items = get_recent_news(symbol, days_back=2)
             
+            # 6. Load fundamentals data
+            from src.load_fundamentals import get_recent_fundamentals
+            fundamentals = get_recent_fundamentals(symbol)
+            
             # 6. LLM analysis
             llm_result = call_llm(
                 symbol=symbol,
@@ -75,7 +84,8 @@ class DecisionEngine:
                 price_ctx=self._extract_price_context(model_data),
                 model_ctx=model_ctx,
                 regime_ctx={"atr_pct_14": model_data.get("atr_pct_14", 0.025), "regime": regime_ctx},
-                news_items=news_items
+                news_items=news_items,
+                fundamentals=fundamentals
             )
             
             # 7. Health metrics
@@ -116,10 +126,31 @@ class DecisionEngine:
             
         except Exception as e:
             logger.error(f"Decision pipeline failed for {symbol}: {e}")
+            # Return enhanced error format compatible with UI
             return {
                 "symbol": symbol,
                 "asof": asof, 
-                "decision": {"decision": "NO-TRADE", "reason": "pipeline_error", "details": str(e)},
+                "decision": {
+                    "decision": "PASS",
+                    "size": 0.0,
+                    "reason": "pipeline_error",
+                    "details": str(e)[:100]
+                },
+                "context": {
+                    "llm": {
+                        "schema": "ai_trade.v1",
+                        "action": "PASS",
+                        "entry_price": 0.0,
+                        "stop_loss": None,
+                        "take_profit": None,
+                        "confidence": 0.0,
+                        "uncertainty": "HIGH",
+                        "risk_reward": None,
+                        "rationales": [f"System error: {str(e)[:100]}"],
+                        "risk_flags": ["system_error"],
+                        "supporting_news_ids": []
+                    }
+                },
                 "error": str(e)
             }
     
