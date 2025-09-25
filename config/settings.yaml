@@ -3,7 +3,7 @@ data:
   history_days: 3650          # ~10y for daily
   cache: true
   tz: "America/New_York"
-  symbols: ["AAPL","MSFT","UBER","GOOGL","TSLA"]
+  symbols: ["AAPL","MSFT","UBER","GOOGL","TSLA","NVDA","AMZN","META"]
 
 labels:
   horizons: [5, 10, 20]       # 1w, 2w, 1m (trading days)

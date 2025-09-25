@@ -1,6 +1,6 @@
 {
   "symbol": "AAPL",
-  "timestamp": "2025-09-25T02:54:48.893755+00:00",
+  "timestamp": "2025-09-25T03:01:21.055693+00:00",
   "current_price": 254.42999,
   "interval": "1day",
   "horizons": [
@@ -74,12 +74,18 @@
   },
   "metrics": null,
   "trading_decision": {
-    "decision": "PASS",
-    "size": 0.0,
-    "confidence": 0.0,
-    "reason": "system_error",
-    "details": "'NoneType' object has no attribute 'get'",
-    "direction": "PASS"
+    "decision": {
+      "decision": "PASS",
+      "size": 0.0,
+      "reason": "system_error",
+      "details": "'NoneType' object has no attribute 'get'"
+    },
+    "context": {
+      "llm": {
+        "direction": "PASS",
+        "confidence": 0.0
+      }
+    }
   },
   "data_freshness": "cached",
   "model_version": "v1",

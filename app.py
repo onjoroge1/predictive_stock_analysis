@@ -265,21 +265,21 @@ def create_forecast_card(symbol: str, prediction_data: Dict) -> None:
         else:
             decision_dir = decision.get('decision', 'NO-TRADE') if isinstance(decision, dict) else 'NO-TRADE'
         decision_color = {
-                'LONG': 'bullish',
-                'SHORT': 'bearish', 
-                'NO-TRADE': 'neutral'
-            }.get(decision_dir, 'neutral')
-            
-            st.markdown(f"""
-            <div class="metric-card {decision_color}">
-                <div style="font-size: 1.1rem; font-weight: bold;">
-                    {decision_dir}
-                </div>
-                <div style="font-size: 0.9rem;">
-                    AI Decision
-                </div>
+            'LONG': 'bullish',
+            'SHORT': 'bearish', 
+            'NO-TRADE': 'neutral'
+        }.get(decision_dir, 'neutral')
+        
+        st.markdown(f"""
+        <div class="metric-card {decision_color}">
+            <div style="font-size: 1.1rem; font-weight: bold;">
+                {decision_dir}
             </div>
-            """, unsafe_allow_html=True)
+            <div style="font-size: 0.9rem;">
+                AI Decision
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
             
         with col2:
             size = decision.get('size', 0.0) if isinstance(decision, dict) else 0.0
