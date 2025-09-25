@@ -1,6 +1,6 @@
 {
   "symbol": "GOOGL",
-  "timestamp": "2025-09-25T17:02:20.694944+00:00",
+  "timestamp": "2025-09-25T17:07:16.527580+00:00",
   "current_price": 251.66,
   "interval": "1day",
   "horizons": [
@@ -77,10 +77,10 @@
     "decision": {
       "decision": "LONG",
       "size": 0.64,
-      "stop_pct": 0.0211,
-      "tp_pct": 0.0358,
+      "stop_pct": 0.0198,
+      "tp_pct": 0.0418,
       "final_score": 0.145,
-      "reason": "OpenAI: BUY@1%, consensus, score=0.14"
+      "reason": "OpenAI: BUY@1%, weak-signals, score=0.14"
     },
     "context": {
       "llm": {}

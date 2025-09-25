@@ -251,6 +251,20 @@ def create_forecast_card(symbol: str, prediction_data: Dict) -> None:
     
     st.markdown("### 🤖 AI Trading Decision")
     
+    # Show Policy Decision prominently at top
+    policy_decision_value = trading_decision.get('decision', {}).get('decision', 'NO-TRADE')
+    if policy_decision_value:
+        decision_emoji = {'LONG': '🟢', 'SHORT': '🔴', 'NO-TRADE': '⚪'}.get(policy_decision_value, '⚪')
+        decision_color = {'LONG': '#28a745', 'SHORT': '#dc3545', 'NO-TRADE': '#6c757d'}.get(policy_decision_value, '#6c757d')
+        
+        st.markdown(f"""
+        <div style="background: linear-gradient(90deg, {decision_color}22, {decision_color}11); padding: 15px; border-radius: 10px; border-left: 5px solid {decision_color}; margin-bottom: 20px;">
+            <h3 style="margin: 0; color: {decision_color};">
+                {decision_emoji} <strong>POLICY DECISION: {policy_decision_value}</strong>
+            </h3>
+        </div>
+        """, unsafe_allow_html=True)
+    
     # Check if we have enhanced format (ai_trade.v1) or need to fallback
     if llm_data.get('schema') == 'ai_trade.v1' or (llm_data.get('action') and llm_data.get('entry_price')):
         # Enhanced Professional Format Display

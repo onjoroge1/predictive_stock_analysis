@@ -7,13 +7,13 @@
   "entry_price": 252.31,
   "stop_loss": null,
   "take_profit": null,
-  "confidence": 0.3,
+  "confidence": 0.2,
   "uncertainty": "MED",
   "risk_reward": null,
   "rationales": [
-    "Model expected return is negative (y_ens_ret_h10: -0.0008).",
-    "Probability of price increase is below 0.60 (p_up_h10: 0.453).",
-    "Health metrics indicate model underperformance (mae_model_h10 >= mae_flat_h10, mae_slope_h10)."
+    "Model health is suboptimal: mae_model_h10 (0.0250) is not significantly better than the baselines (mae_flat_h10 and mae_slope_h10 both at 0.0300)",
+    "Model expectation y_ens_ret_h10 is negative (-0.0008) with probability of upward movement p_up_h10 below 0.60 (0.453)",
+    "Regime is medium volatility and upward trend, but the model does not suggest a strong directional bias."
   ],
   "risk_flags": [],
   "supporting_news_ids": []

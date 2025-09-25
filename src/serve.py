@@ -35,7 +35,7 @@ class PredictionServer:
         
         # Environment variables
         self.api_key = os.getenv('TWELVE_DATA_API_KEY', 'demo')
-        self.symbols = os.getenv('SYMBOLS', 'AAPL,MSFT,SPY').split(',')
+        self.symbols = os.getenv('SYMBOLS', 'AAPL,MSFT,SPY,GOOGL,TSLA,UBER,SOFI,AMZN').split(',')
         
         # Initialize models
         self.lgbm_model = LGBMDirectionModel(self.config['model']['lgbm'])

@@ -1,6 +1,6 @@
 {
   "symbol": "AAPL",
-  "timestamp": "2025-09-25T17:02:06.241940+00:00",
+  "timestamp": "2025-09-25T17:07:03.711865+00:00",
   "current_price": 252.31,
   "interval": "1day",
   "horizons": [
@@ -80,7 +80,7 @@
       "stop_pct": 0.0,
       "tp_pct": 0.0,
       "final_score": null,
-      "reason": "low_prob p_up=0.453"
+      "reason": "OpenAI: PASS@0%, low_prob p_up=0.453"
     },
     "context": {
       "llm": {}

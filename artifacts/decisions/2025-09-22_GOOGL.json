@@ -63,9 +63,9 @@
   "decision": {
     "decision": "LONG",
     "size": 0.64,
-    "stop_pct": 0.0211,
-    "tp_pct": 0.0358,
+    "stop_pct": 0.0198,
+    "tp_pct": 0.0418,
     "final_score": 0.145,
-    "reason": "OpenAI: BUY@1%, consensus, score=0.14"
+    "reason": "OpenAI: BUY@1%, weak-signals, score=0.14"
   }
 }
