@@ -7,18 +7,17 @@
   "entry_price": 252.31,
   "stop_loss": null,
   "take_profit": null,
-  "confidence": 0.25,
+  "confidence": 0.3,
   "uncertainty": "MED",
   "risk_reward": null,
   "rationales": [
-    "y_ens_ret_h10 is negative, indicating expected return is slightly bearish.",
-    "p_up_h10 is below 0.60, showing moderate probability of upward movement.",
-    "MAE model health is poorer relative to baseline, suggesting caution.",
-    "Fundamentals (high P/E) may limit upside potential in uncertain environment.",
-    "Recent news sentiment is mildly positive but lacks strong impact to override model signals."
+    "Model indicates slight negative expectation (y_ens_ret_h10: -0.0008)",
+    "Probability of upside over 10 days is below neutral (p_up_h10: 0.453)",
+    "Model health below threshold (mae_model_h10: 0.0250 >= mae_flat_h10: 0.03)",
+    "Recent news sentiment is mixed, with no strong directional cues"
   ],
   "risk_flags": [
-    "Coverage slightly below optimal threshold."
+    "Model coverage below optimal (coverage_h10: 0.80 < threshold 0.85)"
   ],
   "supporting_news_ids": []
 }
