@@ -11,13 +11,10 @@
   "uncertainty": "MED",
   "risk_reward": null,
   "rationales": [
-    "y_ens_ret_h10 is negative, suggesting downside.",
-    "p_up_h10 is below 0.50, indicating a less than even chance for upside.",
-    "coverage_h10 is at threshold, creating increased uncertainty."
+    "Model expected return is negative (y_ens_ret_h10: -0.0008).",
+    "Probability of price increase is below 0.60 (p_up_h10: 0.453).",
+    "Health metrics indicate model underperformance (mae_model_h10 >= mae_flat_h10, mae_slope_h10)."
   ],
-  "risk_flags": [
-    "Model expectation is negative.",
-    "Uncertainty is MED"
-  ],
+  "risk_flags": [],
   "supporting_news_ids": []
 }
