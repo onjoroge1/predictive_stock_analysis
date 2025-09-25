@@ -17,6 +17,8 @@ def main():
                        help="Comma-separated symbols (default: AAPL,MSFT,UBER,GOOGL,TSLA)")
     parser.add_argument("--out-dir", default="news/parsed",
                        help="Output directory for JSONL files")
+    parser.add_argument("--no-fundamentals", action="store_true",
+                       help="Skip fetching fundamental data")
     parser.add_argument("--verbose", "-v", action="store_true",
                        help="Enable verbose logging")
     
@@ -32,12 +34,30 @@ def main():
     print(f"Symbols: {', '.join(symbols)}")
     
     try:
-        result = ingest_daily(args.asof, symbols, args.out_dir)
-        total_items = sum(len(items) for items in result.values())
+        include_fundamentals = not args.no_fundamentals
+        result = ingest_daily(args.asof, symbols, args.out_dir, include_fundamentals)
+        
+        # Handle the new return format
+        if isinstance(result, dict) and "news" in result:
+            news_data = result["news"]
+            fund_data = result.get("fundamentals", {})
+        else:
+            # Backward compatibility
+            news_data = result
+            fund_data = {}
+            
+        total_items = sum(len(items) for items in news_data.values())
         print(f"✅ Success! Ingested {total_items} total news items")
         
-        for symbol, items in result.items():
-            print(f"  {symbol}: {len(items)} items")
+        for symbol, items in news_data.items():
+            print(f"  {symbol}: {len(items)} news items")
+            
+        if fund_data:
+            print(f"📊 Fundamental data:")
+            for symbol, data in fund_data.items():
+                pe = data.get('pe_ratio', 'N/A')
+                sector = data.get('sector', 'N/A')
+                print(f"  {symbol}: PE={pe}, Sector={sector}")
             
     except Exception as e:
         print(f"❌ Error: {e}")

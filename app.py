@@ -20,6 +20,7 @@ from src.prediction_service import get_prediction_service
 from src.snapshot import MetricsTracker
 from src.paths import p_decisions
 from src.health import health as check_health
+from src.load_fundamentals import load_fundamentals, get_recent_fundamentals
 import pathlib
 
 # Page config
@@ -239,19 +240,31 @@ def create_forecast_card(symbol: str, prediction_data: Dict) -> None:
     
     st.markdown("---")
     
-    # LLM Trading Decision (if available)
+    # LLM Trading Decision (always show with fallbacks)
     trading_decision = prediction_data.get('trading_decision', {})
-    if trading_decision and not trading_decision.get('error'):
-        decision = trading_decision.get('decision', {})
-        llm_data = trading_decision.get('context', {}).get('llm', {})
-        
-        st.markdown("### 🤖 AI Trading Decision")
-        
-        col1, col2, col3, col4 = st.columns(4)
-        
-        with col1:
-            decision_dir = decision.get('decision', 'NO-TRADE')
-            decision_color = {
+    
+    # Ensure we always have a valid decision object
+    if not trading_decision or trading_decision.get('error'):
+        # Create fallback decision object
+        trading_decision = {
+            'decision': {'decision': 'PASS', 'size': 0.0},
+            'context': {'llm': {'direction': 'PASS', 'confidence': 0.0}}
+        }
+    
+    decision = trading_decision.get('decision', {})
+    llm_data = trading_decision.get('context', {}).get('llm', {})
+    
+    st.markdown("### 🤖 AI Trading Decision")
+    
+    col1, col2, col3, col4 = st.columns(4)
+    
+    with col1:
+        # Handle both dict and str decision formats
+        if isinstance(decision, str):
+            decision_dir = decision
+        else:
+            decision_dir = decision.get('decision', 'NO-TRADE') if isinstance(decision, dict) else 'NO-TRADE'
+        decision_color = {
                 'LONG': 'bullish',
                 'SHORT': 'bearish', 
                 'NO-TRADE': 'neutral'
@@ -269,7 +282,7 @@ def create_forecast_card(symbol: str, prediction_data: Dict) -> None:
             """, unsafe_allow_html=True)
             
         with col2:
-            size = decision.get('size', 0.0)
+            size = decision.get('size', 0.0) if isinstance(decision, dict) else 0.0
             st.metric("Position Size", f"{size:.2f}" if size > 0 else "—")
             
         with col3:
@@ -279,8 +292,8 @@ def create_forecast_card(symbol: str, prediction_data: Dict) -> None:
             st.metric("LLM Confidence", f"{llm_conf:.1%}")
             
         with col4:
-            stop_pct = decision.get('stop_pct', 0.0)
-            tp_pct = decision.get('tp_pct', 0.0)
+            stop_pct = decision.get('stop_pct', 0.0) if isinstance(decision, dict) else 0.0
+            tp_pct = decision.get('tp_pct', 0.0) if isinstance(decision, dict) else 0.0
             if stop_pct > 0:
                 st.metric("Stop Loss", f"{stop_pct:.1%}")
             if tp_pct > 0:
@@ -292,8 +305,49 @@ def create_forecast_card(symbol: str, prediction_data: Dict) -> None:
             with st.expander("🧠 AI Reasoning"):
                 for i, reason in enumerate(rationales[:3], 1):  # Show top 3
                     st.write(f"{i}. {reason}")
+        
                     
         st.markdown("---")
+    
+    # Show fundamental data independently (moved outside decision conditional)
+    fundamentals = get_recent_fundamentals(symbol)
+    if fundamentals and any(v != "N/A" for v in fundamentals.values()):
+        with st.expander("📊 Company Fundamentals"):
+            fund_cols = st.columns(3)
+            
+            with fund_cols[0]:
+                pe = fundamentals.get('pe_ratio', 'N/A')
+                market_cap = fundamentals.get('market_cap', 'N/A')
+                if pe != 'N/A':
+                    st.metric("P/E Ratio", f"{float(pe):.1f}" if pe != 'None' else 'N/A')
+                if market_cap != 'N/A' and market_cap != 'None':
+                    # Convert to billions for readability
+                    try:
+                        mc_val = float(market_cap)
+                        if mc_val > 1e9:
+                            st.metric("Market Cap", f"${mc_val/1e9:.1f}B")
+                        else:
+                            st.metric("Market Cap", f"${mc_val/1e6:.0f}M")
+                    except:
+                        st.metric("Market Cap", market_cap)
+            
+            with fund_cols[1]:
+                div_yield = fundamentals.get('dividend_yield', 'N/A')
+                profit_margin = fundamentals.get('profit_margin', 'N/A')
+                if div_yield != 'N/A' and div_yield != 'None':
+                    st.metric("Dividend Yield", f"{float(div_yield)*100:.2f}%" if div_yield != '0' else '0%')
+                if profit_margin != 'N/A' and profit_margin != 'None':
+                    st.metric("Profit Margin", f"{float(profit_margin)*100:.1f}%")
+            
+            with fund_cols[2]:
+                sector = fundamentals.get('sector', 'N/A')
+                beta = fundamentals.get('beta', 'N/A')
+                if sector != 'N/A':
+                    st.write(f"**Sector:** {sector}")
+                if beta != 'N/A' and beta != 'None':
+                    st.metric("Beta", f"{float(beta):.2f}")
+                    
+    st.markdown("---")
     
     # Baseline Comparisons
     if baselines:

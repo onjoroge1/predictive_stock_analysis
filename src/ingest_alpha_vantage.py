@@ -88,7 +88,55 @@ def write_jsonl(items, path):
         for it in items:
             f.write(json.dumps(it) + "\n")
 
-def ingest_daily(asof: str, symbols: list[str], out_dir="news/parsed"):
+def fetch_fundamentals(symbol: str):
+    """Fetch fundamental data for a symbol from Alpha Vantage."""
+    if not KEY:
+        return {}
+        
+    # Suppress logging to prevent key leakage
+    logging.getLogger("urllib3.connectionpool").setLevel(logging.WARNING)
+    
+    try:
+        # Company Overview
+        params = {
+            "function": "OVERVIEW",
+            "symbol": symbol,
+            "apikey": KEY
+        }
+        
+        r = requests.get(API, params=params, timeout=30)
+        r.raise_for_status()
+        data = r.json()
+        
+        # Check for throttling
+        if "Note" in data or "Information" in data:
+            logger.warning(f"Alpha Vantage throttled fundamental data for {symbol}")
+            return {}
+        
+        # Extract key metrics
+        fundamentals = {
+            "market_cap": data.get("MarketCapitalization", "N/A"),
+            "pe_ratio": data.get("PERatio", "N/A"),
+            "peg_ratio": data.get("PEGRatio", "N/A"),
+            "dividend_yield": data.get("DividendYield", "N/A"),
+            "eps": data.get("EPS", "N/A"),
+            "revenue_ttm": data.get("RevenueTTM", "N/A"),
+            "profit_margin": data.get("ProfitMargin", "N/A"),
+            "52_week_high": data.get("52WeekHigh", "N/A"),
+            "52_week_low": data.get("52WeekLow", "N/A"),
+            "beta": data.get("Beta", "N/A"),
+            "sector": data.get("Sector", "N/A"),
+            "industry": data.get("Industry", "N/A")
+        }
+        
+        logger.info(f"Fetched fundamental data for {symbol}")
+        return fundamentals
+        
+    except Exception as e:
+        logger.error(f"Error fetching fundamental data for {symbol}: {e}")
+        return {}
+
+def ingest_daily(asof: str, symbols: list[str], out_dir="news/parsed", include_fundamentals=True):
     """Ingest daily news for symbols and write to JSONL files."""
     start = f"{asof}T00:00:00"
     end = f"{asof}T23:59:00"
@@ -100,7 +148,7 @@ def ingest_daily(asof: str, symbols: list[str], out_dir="news/parsed"):
         try:
             with cache_file.open('r') as f:
                 cached_data = json.load(f)
-            return _process_cached_data(cached_data, symbols, asof, out_dir)
+            return _process_cached_data(cached_data, symbols, asof, out_dir, include_fundamentals)
         except Exception as e:
             logger.warning(f"Failed to load cache, fetching fresh data: {e}")
     
@@ -153,9 +201,26 @@ def ingest_daily(asof: str, symbols: list[str], out_dir="news/parsed"):
             pathlib.Path(empty_path).touch()
             logger.warning(f"No news items found for {s}, created empty file")
     
-    return per_sym
+    # Fetch fundamental data if requested
+    fundamentals = {}
+    if include_fundamentals:
+        for symbol in symbols:
+            fundamental_data = fetch_fundamentals(symbol)
+            if fundamental_data:
+                fundamentals[symbol] = fundamental_data
+                # Save to file
+                fund_file = pathlib.Path(f"{out_dir}/{asof}/{symbol}_fundamentals.json")
+                fund_file.parent.mkdir(parents=True, exist_ok=True)
+                with fund_file.open('w') as f:
+                    json.dump(fundamental_data, f, indent=2)
+                logger.info(f"Saved fundamental data for {symbol}")
+            
+            # Rate limit between fundamental requests
+            time.sleep(2)
+    
+    return {"news": per_sym, "fundamentals": fundamentals}
 
-def _process_cached_data(cached_data, symbols, asof, out_dir):
+def _process_cached_data(cached_data, symbols, asof, out_dir, include_fundamentals=True):
     """Process cached API data."""
     per_sym = {s: [] for s in symbols}
     
@@ -177,7 +242,24 @@ def _process_cached_data(cached_data, symbols, asof, out_dir):
             pathlib.Path(empty_path).touch()
             logger.warning(f"No cached news for {s}, created empty file")
     
-    return per_sym
+    # Fetch fundamental data if requested (always fetch fresh)
+    fundamentals = {}
+    if include_fundamentals:
+        for symbol in symbols:
+            fundamental_data = fetch_fundamentals(symbol)
+            if fundamental_data:
+                fundamentals[symbol] = fundamental_data
+                # Save to file
+                fund_file = pathlib.Path(f"{out_dir}/{asof}/{symbol}_fundamentals.json")
+                fund_file.parent.mkdir(parents=True, exist_ok=True)
+                with fund_file.open('w') as f:
+                    json.dump(fundamental_data, f, indent=2)
+                logger.info(f"Saved fundamental data for {symbol}")
+            
+            # Rate limit between fundamental requests
+            time.sleep(2)
+    
+    return {"news": per_sym, "fundamentals": fundamentals}
 
 if __name__ == "__main__":
     # Example usage

@@ -1,6 +1,6 @@
 {
   "symbol": "MSFT",
-  "timestamp": "2025-09-24T23:22:25.784957+00:00",
+  "timestamp": "2025-09-25T02:54:32.396487+00:00",
   "current_price": 509.23001,
   "interval": "1day",
   "horizons": [
@@ -74,7 +74,12 @@
   },
   "metrics": null,
   "trading_decision": {
-    "error": "'NoneType' object has no attribute 'get'"
+    "decision": "PASS",
+    "size": 0.0,
+    "confidence": 0.0,
+    "reason": "system_error",
+    "details": "'NoneType' object has no attribute 'get'",
+    "direction": "PASS"
   },
   "data_freshness": "cached",
   "model_version": "v1",

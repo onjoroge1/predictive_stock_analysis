@@ -286,7 +286,21 @@ class RealTimePredictionService:
                 
             except Exception as e:
                 logger.error(f"Trading decision failed for {symbol}: {e}")
-                trading_decision = {"error": str(e)}
+                # Provide a normalized fallback decision object (no error field)
+                trading_decision = {
+                    "decision": {
+                        "decision": "PASS",
+                        "size": 0.0,
+                        "reason": "system_error",
+                        "details": str(e)
+                    },
+                    "context": {
+                        "llm": {
+                            "direction": "PASS",
+                            "confidence": 0.0
+                        }
+                    }
+                }
 
             # Compile comprehensive result
             result = {

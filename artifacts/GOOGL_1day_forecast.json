@@ -1,6 +1,6 @@
 {
   "symbol": "GOOGL",
-  "timestamp": "2025-09-24T17:20:27.925406+00:00",
+  "timestamp": "2025-09-25T02:48:06.472993+00:00",
   "current_price": 251.66,
   "interval": "1day",
   "horizons": [
@@ -73,6 +73,9 @@
     }
   },
   "metrics": null,
+  "trading_decision": {
+    "error": "'NoneType' object has no attribute 'get'"
+  },
   "data_freshness": "cached",
   "model_version": "v1",
   "schema": "v1"
