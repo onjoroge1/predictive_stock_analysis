@@ -1,6 +1,6 @@
 {
   "symbol": "GOOGL",
-  "timestamp": "2025-09-25T03:41:01.102424+00:00",
+  "timestamp": "2025-09-25T13:49:42.417381+00:00",
   "current_price": 251.66,
   "interval": "1day",
   "horizons": [
@@ -75,29 +75,18 @@
   "metrics": null,
   "trading_decision": {
     "decision": {
-      "decision": "PASS",
+      "decision": "NO-TRADE",
       "size": 0.0,
-      "reason": "system_error",
-      "details": "'NoneType' object has no attribute 'get'"
+      "stop_pct": 0.0,
+      "tp_pct": 0.0,
+      "final_score": null,
+      "reason": "low_prob p_up=0.618"
     },
     "context": {
-      "llm": {
-        "schema": "ai_trade.v1",
-        "action": "PASS",
-        "entry_price": 251.66,
-        "stop_loss": null,
-        "take_profit": null,
-        "confidence": 0.0,
-        "uncertainty": "HIGH",
-        "risk_reward": null,
-        "rationales": [
-          "System error: 'NoneType' object has no attribute 'get'"
-        ],
-        "risk_flags": [
-          "system_error"
-        ]
-      }
-    }
+      "llm": {}
+    },
+    "symbol": "GOOGL",
+    "asof": "2025-09-22"
   },
   "data_freshness": "cached",
   "model_version": "v1",

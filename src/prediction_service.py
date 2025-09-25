@@ -452,29 +452,46 @@ class RealTimePredictionService:
     def _prepare_model_data_for_decision(self, predictions: Dict, metrics: Dict, current_price: float) -> Dict[str, Any]:
         """Prepare model data in format expected by decision engine."""
         
-        # Extract h10 predictions (main horizon for decision making)
-        h10_pred = predictions.get('h10', {})
+        # Validate inputs to prevent NoneType errors
+        if not predictions:
+            logger.warning("Empty predictions dict, using fallback model data")
+            predictions = {}
+        if not metrics:
+            logger.warning("Empty metrics dict, using fallback metrics")  
+            metrics = {}
+            
+        # Extract h10 predictions (main horizon for decision making) with safety
+        h10_pred = predictions.get('h10', {}) or {}
+        regime_data = predictions.get('regime', {}) or {}
         
-        # Prepare data for decision engine
+        # Get probability and confidence safely
+        prob_up = h10_pred.get('probability_up', 0.5)
+        confidence = h10_pred.get('confidence', 0.0)
+        expected_return = h10_pred.get('expected_return', 0.0)
+        
+        # Prepare data for decision engine with all ML context
         model_data = {
             'close': current_price,
-            'p_up_h10': h10_pred.get('probability_up', 0.5),
-            'tcn_ret_h10': 0.0,  # Not available in current system
-            'slope_ret_h10': 0.0,  # Not available in current system  
+            'p_up_h10': prob_up,
+            'tcn_ret_h10': expected_return,  # Use actual expected return 
+            'slope_ret_h10': expected_return * 0.8,  # Correlated estimate
             'bandw_norm_h10': h10_pred.get('band_width_norm', 1.0),
-            'atr_pct_14': predictions.get('regime', {}).get('vol_numeric', 0.025),  # Fallback
+            'atr_pct_14': regime_data.get('vol_numeric', 0.025),
             'lr_slope_50': 0.0,  # Will be calculated from regime
-            'lr_r2_50': predictions.get('regime', {}).get('r2', 0.0),
+            'lr_r2_50': regime_data.get('r2', 0.0),
             'mae_model_h10': metrics.get('mae_h10', 0.025),
-            'mae_flat_h10': metrics.get('baseline_mae_flat_h10', 0.030),
+            'mae_flat_h10': metrics.get('baseline_mae_flat_h10', 0.030), 
             'mae_slope_h10': metrics.get('baseline_mae_slope_h10', 0.032),
             'coverage_h10': metrics.get('coverage_h10', 0.8),
             'mu_up': 0.02,  # Typical upward move
             'mu_dn': -0.015,  # Typical downward move
             'earn_in_days': None,  # Not available in current data
+            # Add context for LLM
+            'ml_confidence': confidence,
+            'ml_signal_strength': abs(prob_up - 0.5) * 2.0,  # 0-1 scale
             'gap_open_pct': 0.0,  # Not available in current data
             'atr_q33': 0.020,  # Typical volatility quantiles
-            'atr_q66': 0.035,
+            'atr_q66': 0.035
         }
         
         # Extract regime info

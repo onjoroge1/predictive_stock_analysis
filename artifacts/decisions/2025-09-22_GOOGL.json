@@ -1,0 +1,71 @@
+{
+  "schema": "decision_bundle.v1",
+  "asof": "2025-09-22",
+  "symbol": "GOOGL",
+  "interval": "1day",
+  "price_close": 251.66,
+  "horizons": {
+    "5": {
+      "pred_ret": 0.0,
+      "p10_ret": null,
+      "p50_ret": 0.0,
+      "p90_ret": null,
+      "p_up": null,
+      "bandw_norm": 0.9697492241500044
+    },
+    "10": {
+      "pred_ret": 0.004501152460446937,
+      "p10_ret": 0.0,
+      "p50_ret": 0.004501152460446937,
+      "p90_ret": 0.0,
+      "p_up": 0.6184500133407728,
+      "bandw_norm": 0.9697492241500044
+    },
+    "20": {
+      "pred_ret": 0.0,
+      "p10_ret": null,
+      "p50_ret": 0.0,
+      "p90_ret": null,
+      "p_up": null,
+      "bandw_norm": 0.9697492241500044
+    }
+  },
+  "health": {
+    "5": {
+      "mae_model": null,
+      "mae_flat": null,
+      "mae_slope": null,
+      "coverage": null,
+      "brier": null
+    },
+    "10": {
+      "mae_model": 0.025,
+      "mae_flat": 0.03,
+      "mae_slope": 0.032,
+      "coverage": 0.8,
+      "brier": null
+    },
+    "20": {
+      "mae_model": null,
+      "mae_flat": null,
+      "mae_slope": null,
+      "coverage": null,
+      "brier": null
+    }
+  },
+  "regime": {
+    "vol": "med",
+    "trend": "chop",
+    "r2": 0.9017024237348681,
+    "atr_pct_14": 0.025
+  },
+  "llm": null,
+  "decision": {
+    "decision": "NO-TRADE",
+    "size": 0.0,
+    "stop_pct": 0.0,
+    "tp_pct": 0.0,
+    "final_score": null,
+    "reason": "low_prob p_up=0.618"
+  }
+}

@@ -89,14 +89,18 @@ class DecisionEngine:
                     fundamentals=fundamentals
                 )
                 
-                # Ensure LLM result has required schema
+                # Ensure LLM result has required schema and normalize format
                 if not llm_result or not isinstance(llm_result, dict):
                     logger.warning(f"LLM returned invalid result for {symbol}, using fallback")
                     llm_result = self._create_fallback_llm_result(model_data.get("close", 100.0))
+                
+                # Normalize LLM format for policy compatibility
+                llm_result = self._normalize_llm_format(llm_result, model_data.get("close", 100.0))
                     
             except Exception as e:
                 logger.error(f"LLM analysis failed for {symbol}: {e}")
                 llm_result = self._create_fallback_llm_result(model_data.get("close", 100.0))
+                llm_result = self._normalize_llm_format(llm_result, model_data.get("close", 100.0))
             
             # 7. Health metrics
             health_ctx = self._extract_health_metrics(model_data)
@@ -143,8 +147,9 @@ class DecisionEngine:
                 "decision": {
                     "decision": "PASS",
                     "size": 0.0,
-                    "reason": "pipeline_error",
-                    "details": str(e)[:100]
+                    "stop_pct": 0.0,
+                    "tp_pct": 0.0,
+                    "reason": f"pipeline_error: {str(e)[:100]}"
                 },
                 "context": {
                     "llm": {
@@ -163,6 +168,42 @@ class DecisionEngine:
                 },
                 "error": str(e)
             }
+    
+    def _normalize_llm_format(self, llm_result: Dict[str, Any], current_price: float) -> Dict[str, Any]:
+        """Normalize enhanced LLM format to policy-compatible format."""
+        if not llm_result:
+            return llm_result
+            
+        # Convert action (BUY/SELL/PASS) to direction (LONG/SHORT/PASS) 
+        action = llm_result.get("action", "PASS")
+        if action == "BUY":
+            direction = "LONG"
+        elif action == "SELL":
+            direction = "SHORT"
+        else:
+            direction = "PASS"
+            
+        # Ensure required fields exist
+        llm_result["direction"] = direction
+        llm_result["confidence"] = llm_result.get("confidence", 0.0) / 100.0  # Convert percentage to decimal
+        
+        # Convert stop/take profit to policy format if they exist
+        entry_price = llm_result.get("entry_price", current_price)
+        
+        # Convert absolute prices to percentage format expected by policy
+        if llm_result.get("stop_loss") and entry_price > 0:
+            stop_pct = abs(entry_price - llm_result["stop_loss"]) / entry_price
+            llm_result["stop"] = {"type": "percent", "value": stop_pct}
+        else:
+            llm_result["stop"] = {"type": "percent", "value": 0.02}  # Default 2%
+            
+        if llm_result.get("take_profit") and entry_price > 0:
+            tp_pct = abs(llm_result["take_profit"] - entry_price) / entry_price  
+            llm_result["take_profit"] = {"type": "percent", "value": tp_pct}
+        else:
+            llm_result["take_profit"] = {"type": "percent", "value": 0.04}  # Default 4%
+            
+        return llm_result
     
     def _extract_model_context(self, model_data: Dict) -> Dict[str, float]:
         """Extract model prediction context."""

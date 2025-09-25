@@ -97,8 +97,16 @@ localPort = 43083
 externalPort = 5000
 
 [[ports]]
+localPort = 43333
+externalPort = 8099
+
+[[ports]]
 localPort = 45517
 externalPort = 6800
+
+[[ports]]
+localPort = 45665
+externalPort = 9000
 
 [agent]
 integrations = ["python_openai:1.0.0"]

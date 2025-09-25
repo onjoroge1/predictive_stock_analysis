@@ -1,0 +1,20 @@
+{
+  "schema": "ai_trade.v1",
+  "symbol": "GOOGL",
+  "asof": "2025-09-22",
+  "horizon_days": 10,
+  "action": "BUY",
+  "entry_price": 251.66,
+  "stop_loss": 246.9,
+  "take_profit": 260.6,
+  "confidence": 0.62,
+  "uncertainty": "MED",
+  "risk_reward": 1.82,
+  "rationales": [
+    "Model indicates a probability of 61.8% for price increase over the next 10 days.",
+    "Ensured a positive expected return from the ensemble return model.",
+    "The stock is in an upward trend with medium volatility."
+  ],
+  "risk_flags": [],
+  "supporting_news_ids": []
+}

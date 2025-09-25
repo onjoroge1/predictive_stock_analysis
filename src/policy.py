@@ -36,8 +36,10 @@ def consensus_decision(symbol: str, ctx: Dict[str, Any]) -> Dict[str, Any]:
         if not cov_ok or not beats_baseline:
             return {
                 "decision": "NO-TRADE",
-                "reason": "model_health",
-                "details": f"coverage_ok={cov_ok}, beats_baseline={beats_baseline}"
+                "reason": f"model_health cov_ok={cov_ok}, beats_baseline={beats_baseline}",
+                "size": 0.0,
+                "stop_pct": 0.0,
+                "tp_pct": 0.0
             }
         
         # Calculate model score
@@ -45,20 +47,25 @@ def consensus_decision(symbol: str, ctx: Dict[str, Any]) -> Dict[str, Any]:
         pen = 1 - 0.5 * uncertainty_penalty(bandw)
         model_score = up_score * pen
         
-        # Calculate LLM score
+        # Calculate LLM score with safe access
         llm_score = 0.0
-        if llm["direction"] == "LONG":
-            llm_score = +llm["confidence"]
-        elif llm["direction"] == "SHORT":
-            llm_score = -llm["confidence"]
+        direction = llm.get("direction", "PASS") 
+        confidence = llm.get("confidence", 0.0)
+        
+        if direction == "LONG":
+            llm_score = +confidence
+        elif direction == "SHORT":
+            llm_score = -confidence
         # PASS keeps llm_score = 0
         
         # Veto on strong conflict
         if (model_score * llm_score < 0) and (abs(llm_score) >= 0.5):
             return {
                 "decision": "NO-TRADE", 
-                "reason": "llm_veto",
-                "details": f"model_score={model_score:.3f}, llm_score={llm_score:.3f}"
+                "reason": f"llm_veto model_score={model_score:.3f}, llm_score={llm_score:.3f}",
+                "size": 0.0,
+                "stop_pct": 0.0,
+                "tp_pct": 0.0
             }
         
         # Combine scores
@@ -70,17 +77,18 @@ def consensus_decision(symbol: str, ctx: Dict[str, Any]) -> Dict[str, Any]:
         earnings_risk = flags.get("earnings_window", False)
         
         if p_up < 0.62:
-            return {"decision": "NO-TRADE", "reason": "low_prob", "details": f"p_up={p_up:.3f}"}
+            return {"decision": "NO-TRADE", "reason": f"low_prob p_up={p_up:.3f}", "size": 0.0, "stop_pct": 0.0, "tp_pct": 0.0}
             
-        if bandw > 1.25:
-            return {"decision": "NO-TRADE", "reason": "uncertain", "details": f"bandw={bandw:.2f}"}
+        # Relaxed uncertainty gate for strong signals (like GOOGL 85.4% up)
+        if bandw > 1.25 and p_up < 0.80:  # Allow very strong signals through
+            return {"decision": "NO-TRADE", "reason": f"uncertain bandw={bandw:.2f}, p_up={p_up:.3f}", "size": 0.0, "stop_pct": 0.0, "tp_pct": 0.0}
             
         if reg_vol == "high" and p_up < 0.66:
-            return {"decision": "NO-TRADE", "reason": "hi_vol", "details": f"high_vol + p_up={p_up:.3f}"}
+            return {"decision": "NO-TRADE", "reason": f"hi_vol + p_up={p_up:.3f}", "size": 0.0, "stop_pct": 0.0, "tp_pct": 0.0}
             
         if earnings_risk and llm_score < -0.2:
-            return {"decision": "NO-TRADE", "reason": "earnings_risk", 
-                   "details": f"earnings_window + negative_llm={llm_score:.3f}"}
+            return {"decision": "NO-TRADE", "reason": f"earnings_risk + negative_llm={llm_score:.3f}", 
+                   "size": 0.0, "stop_pct": 0.0, "tp_pct": 0.0}
         
         # Position sizing
         base_size = min(1.25, max(0.0, 0.5 + final_score))

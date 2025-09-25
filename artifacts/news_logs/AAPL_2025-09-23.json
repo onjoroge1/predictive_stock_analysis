@@ -1,0 +1,26 @@
+{
+  "schema": "ai_trade.v1",
+  "symbol": "AAPL",
+  "asof": "2025-09-23",
+  "horizon_days": 10,
+  "action": "PASS",
+  "entry_price": 252.31,
+  "stop_loss": null,
+  "take_profit": null,
+  "confidence": 0.3,
+  "uncertainty": "MED",
+  "risk_reward": null,
+  "rationales": [
+    "Model expectation is weak with negative return and low probability of upside.",
+    "Coverage health is slightly below required threshold.",
+    "Recent news sentiment is mixed, without strong positive alignment."
+  ],
+  "risk_flags": [
+    "Uncertain model direction",
+    "Negative model return expectation"
+  ],
+  "supporting_news_ids": [
+    "av-96aeb068757d",
+    "av-6e48bc112517"
+  ]
+}
