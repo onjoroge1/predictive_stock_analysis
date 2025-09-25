@@ -1,0 +1,210 @@
+Totally hear you—those two symptoms usually come from (A) a missing/partial context object hitting .get(...) and (B) a gate or mapping that quietly flips a strong BUY into PASS. Here’s a surgical, copy-paste fix pack to make the LLM behave predictably and to stop the NoneType error for good.
+
+⸻
+
+1) Kill the NoneType error (defensive inputs)
+
+Make a single, safe builder for everything you hand to the LLM and to the policy.
+
+# src/decision_io.py  (new helper)
+def _safe(v, default=None): 
+    return v if v is not None else default
+
+def build_model_ctx(m: dict) -> dict:
+    # Normalize all keys the LLM/policy expect; never return None
+    ctx = {
+        "p_up_h5":  _safe(m.get("p_up_h5"),  None),
+        "p_up_h10": _safe(m.get("p_up_h10"), None),
+        "p_up_h20": _safe(m.get("p_up_h20"), None),
+        "y_ens_ret_h10": _safe(m.get("y_ens_ret_h10"), 0.0),
+        "bandw_norm_h10": _safe(m.get("bandw_norm_h10"), 1.35),  # treat unknown as wide (conservative)
+        "mae_model_h10": _safe(m.get("mae_model_h10"),  1e9),
+        "mae_flat_h10":  _safe(m.get("mae_flat_h10"),   1e9),
+        "mae_slope_h10": _safe(m.get("mae_slope_h10"),  1e9),
+        "coverage_h10":  _safe(m.get("coverage_h10"),   0.0),
+    }
+    return ctx
+
+def build_price_ctx(m: dict) -> dict:
+    return {
+        "close":        _safe(m.get("close"), 0.0),
+        "atr_pct_14":   _safe(m.get("atr_pct_14"), 2.0),
+        "earn_in_days": m.get("earn_in_days"),  # can be None
+        "gap_open_pct": _safe(m.get("gap_open_pct"), 0.0),
+        "atr_stop_min": _safe(m.get("atr_stop_min"), 1.5),
+        "atr_stop_max": _safe(m.get("atr_stop_max"), 3.5),
+    }
+
+Use these in decide.py before you call the LLM or policy:
+
+from src.decision_io import build_model_ctx, build_price_ctx
+model_ctx = build_model_ctx(m)
+price_ctx = build_price_ctx(m)
+
+This prevents .get on a None, and gives safe defaults so the pipeline never dies.
+
+⸻
+
+2) Normalize LLM schema (BUY/SELL vs LONG/SHORT) + never None
+
+Sometimes the LLM returns your new action field; the policy expects direction. Normalize once.
+
+# src/news_llm_normalize.py
+def normalize_llm_trade(raw: dict|None) -> dict:
+    if not isinstance(raw, dict):
+        return {"direction":"PASS","confidence":0.0, "stop":None, "take_profit":None}
+    action = (raw.get("action") or raw.get("direction") or "PASS").upper()
+    direction = "PASS"
+    if action in ("BUY","LONG"): direction = "LONG"
+    elif action in ("SELL","SHORT"): direction = "SHORT"
+    conf = float(raw.get("confidence", 0.0) or 0.0)
+    return {
+        "direction": direction,
+        "confidence": max(0.0, min(1.0, conf)),
+        "stop": raw.get("stop") or {},
+        "take_profit": raw.get("take_profit") or {},
+        "risk_flags": raw.get("risk_flags") or [],
+        "supporting_news_ids": raw.get("supporting_news_ids") or [],
+        "uncertainty": (raw.get("uncertainty") or "").upper() or None,
+    }
+
+Use it immediately after the LLM call:
+
+from src.news_llm_normalize import normalize_llm_trade
+llm_json = normalize_llm_trade(call_llm(...))
+
+
+⸻
+
+3) Fix why strong signals show PASS (gates too strict)
+
+Likely causes:
+	•	Uncertainty gate = hard block (e.g., bandw_norm > 1.25 → PASS)
+	•	Health gate = MAE/baseline check failing (even with 85% p_up)
+	•	Coverage gate = coverage_h10 defaulting to 0 (treated as bad)
+
+Make gates decisive but overridable by very strong signals
+
+Edit policy.py:
+
+STRONG_PROB = 0.80       # very strong model probability
+STRONG_RET  = 0.012      # ~+1.2% expected 10d return in your units
+UNCERT_CEIL = 1.25       # high uncertainty threshold
+
+def consensus_decision(symbol, ctx):
+    m   = ctx["model"];  p_up = m["p_up_h10"] or 0.5
+    y10 = m["y_ens_ret_h10"]
+    bandw = m["bandw_norm_h10"]
+    cov = m["coverage_h10"]; mae_m = m["mae_model_h10"]; mae_f = m["mae_flat_h10"]; mae_s = m["mae_slope_h10"]
+
+    # --- Hard health failure unless VERY strong ---
+    beats_baseline = mae_m < min(mae_f, mae_s)
+    health_ok = (cov is not None and cov >= 0.75) and beats_baseline
+
+    very_strong = (p_up >= STRONG_PROB and y10 is not None and y10 >= STRONG_RET)
+
+    # If uncertainty high and not very strong, PASS
+    if bandw > UNCERT_CEIL and not very_strong:
+        return {"decision":"NO-TRADE","reason":"uncertain","size":0,"stop_pct":0.0,"tp_pct":0.0}
+
+    # If health bad and not very strong, PASS
+    if (not health_ok) and not very_strong:
+        return {"decision":"NO-TRADE","reason":"model_health","size":0,"stop_pct":0.0,"tp_pct":0.0}
+
+    # ... then combine model_score and llm_score as before, choose direction, size, stops ...
+
+This change allows your GOOGL case (e.g., p_up_h20 ~ 0.85 and strong 10/20d drift) to punch through the uncertainty/health gates and produce BUY.
+
+⸻
+
+4) Why LLM shows “High uncertainty” while the card shows 🟢 Low
+
+Two common mismatches:
+	1.	The LLM is deriving uncertainty from an old rule or from its own uncertainty field, while the UI card shows model uncertainty (band-width normalized).
+	2.	Missing bands (p10/p90 absent) → your fallback sets bandw_norm ≈ 1.35 (HIGH), which the LLM sees, even if the UI shows Low (because the UI computed it differently).
+
+Make uncertainty a single source of truth
+	•	Compute model uncertainty once server-side (bandw_norm).
+	•	Pass that number into the LLM prompt and don’t let the LLM guess.
+	•	In the LLM template (you already have), keep the mapping:
+	•	≤0.95 → LOW, 0.95–1.20 → MED, ≥1.20 → HIGH.
+	•	In the UI, display the same label derived from the same value you handed the LLM.
+
+If your bands are missing some days, either:
+	•	Use a historical quantile fallback (p10/p90 from last 1y returns), or
+	•	Mark bandw_norm=1.35 and both LLM & UI will agree on “HIGH”.
+
+⸻
+
+5) Make sure the LLM sees all the info (esp. your 85.4% case)
+
+Double-check your LLM payload builder uses the actual values:
+
+# when composing USER_TMPL
+... 
+"p_up_h10={p_up:.3f}", "y_ens_ret_h10={y_ens:+.4f}", "bandw_norm_h10={bandw_norm:.2f}",
+"coverage_h10={coverage:.2f}", "mae_model_h10={mae_model:.4f}", ...
+"vol={regime['vol']}", "trend={regime['trend']}", ...
+NEWS <= close: (top 12 lines)
+FUNDAMENTALS: pe, cap, div, sector, beta
+
+If the strong 20-day signal drives the trade, include 20d features too (p_up_h20, y_ens_ret_h20, bandw_norm_h20) in the prompt so the LLM can prefer that horizon explicitly.
+
+⸻
+
+6) Remove leftover details everywhere
+
+You already found one site. Ensure none remain:
+	•	grep -R "details=" src app
+	•	In policy.py and decide.py return dicts, keep only:
+decision, size, stop_pct, tp_pct, final_score, reason
+
+⸻
+
+7) Add explicit reason codes to see why a PASS happened
+
+In policy.py, always set a reason:
+
+reason = None
+# set reason = "uncertain" | "model_health" | "llm_veto" | "low_prob" | "earnings_risk" | "ok"
+# include it in the DecisionBundle so the UI card shows the cause.
+
+This eliminates mystery “PASS”es.
+
+⸻
+
+8) Quick local test cases (paste into a unit test)
+
+def test_strong_prob_overrides_uncertainty():
+    ctx = {
+      "model": {"p_up_h10":0.86, "y_ens_ret_h10":0.013, "bandw_norm_h10":1.35,
+                "mae_model_h10":0.018, "mae_flat_h10":0.021, "mae_slope_h10":0.020,
+                "coverage_h10":0.80},
+      "health": {}, "regime":{"vol":"med","trend":"up"},
+      "flags":{"earnings_window": False},
+      "llm":{"direction":"PASS","confidence":0.0},  # even if LLM passes
+      "price":{"atr_pct_14":2.1}
+    }
+    out = consensus_decision("GOOGL", ctx)
+    assert out["decision"] in ("LONG","SHORT"), out  # should be LONG given y_ens_ret_h10>0
+
+def test_defensive_inputs_no_none():
+    m={}
+    mc = build_model_ctx(m)
+    pc = build_price_ctx(m)
+    assert mc["bandw_norm_h10"] == 1.35
+    assert pc["close"] == 0.0
+
+
+⸻
+
+9) “Still seeing PASS?” Quick triage
+	•	Bundle reason: check decision.reason in the DecisionBundle JSON.
+	•	Coverage: ensure coverage_h10 ≥ 0.75 (not default 0).
+	•	Baselines: mae_model_h10 < min(flat, slope); if not, PASS is expected.
+	•	Uncertainty: confirm both UI and LLM see the same bandw_norm (and it isn’t falling back to 1.35).
+	•	Schema: the LLM JSON normalized to direction? (Use the normalizer above.)
+
+⸻
+
+If you paste one DecisionBundle JSON for your GOOGL day (with decision.reason) I can point to the exact gate that tripped. But with the patches above, you’ll (a) stop the NoneType crash, and (b) get BUY when the model is truly strong—even under wider bands—while still being safe the rest of the time.

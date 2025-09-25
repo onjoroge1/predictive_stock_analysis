@@ -1,6 +1,6 @@
 {
   "symbol": "UBER",
-  "timestamp": "2025-09-25T03:36:43.797287+00:00",
+  "timestamp": "2025-09-25T14:00:26.845036+00:00",
   "current_price": 97.8,
   "interval": "1day",
   "horizons": [
@@ -75,29 +75,18 @@
   "metrics": null,
   "trading_decision": {
     "decision": {
-      "decision": "PASS",
+      "decision": "NO-TRADE",
       "size": 0.0,
-      "reason": "system_error",
-      "details": "'NoneType' object has no attribute 'get'"
+      "stop_pct": 0.0,
+      "tp_pct": 0.0,
+      "final_score": null,
+      "reason": "low_prob p_up=0.522"
     },
     "context": {
-      "llm": {
-        "schema": "ai_trade.v1",
-        "action": "PASS",
-        "entry_price": 97.8,
-        "stop_loss": null,
-        "take_profit": null,
-        "confidence": 0.0,
-        "uncertainty": "HIGH",
-        "risk_reward": null,
-        "rationales": [
-          "System error: 'NoneType' object has no attribute 'get'"
-        ],
-        "risk_flags": [
-          "system_error"
-        ]
-      }
-    }
+      "llm": {}
+    },
+    "symbol": "UBER",
+    "asof": "2025-09-22"
   },
   "data_freshness": "cached",
   "model_version": "v1",

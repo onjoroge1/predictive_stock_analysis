@@ -7,20 +7,23 @@
   "entry_price": 252.31,
   "stop_loss": null,
   "take_profit": null,
-  "confidence": 0.3,
+  "confidence": 0.25,
   "uncertainty": "MED",
   "risk_reward": null,
   "rationales": [
-    "Model expectation is weak with negative return and low probability of upside.",
-    "Coverage health is slightly below required threshold.",
-    "Recent news sentiment is mixed, without strong positive alignment."
+    "y_ens_ret_h10 slightly negative, suggesting expected return is less favorable.",
+    "p_up_h10 below 0.50, indicating lower probability of upside.",
+    "MAE model factors not outperforming baselines, suggesting limited edge.",
+    "Fundamental PE ratio is relatively high compared to market norms, indicating potential overvaluation.",
+    "Trend is currently up, but model returns do not confirm strong continuity.",
+    "ATR and risk reward constraints are challenging given current price dynamics."
   ],
-  "risk_flags": [
-    "Uncertain model direction",
-    "Negative model return expectation"
-  ],
+  "risk_flags": [],
   "supporting_news_ids": [
     "av-96aeb068757d",
-    "av-6e48bc112517"
+    "av-7e677b41bc80",
+    "av-ed06d7c7d384",
+    "av-6e48bc112517",
+    "av-0fa1a09bdd86"
   ]
 }

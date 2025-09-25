@@ -5,15 +5,16 @@
   "horizon_days": 10,
   "action": "BUY",
   "entry_price": 251.66,
-  "stop_loss": 246.9,
-  "take_profit": 260.6,
-  "confidence": 0.62,
+  "stop_loss": 246.85,
+  "take_profit": 259.86,
+  "confidence": 0.65,
   "uncertainty": "MED",
-  "risk_reward": 1.82,
+  "risk_reward": 1.67,
   "rationales": [
-    "Model indicates a probability of 61.8% for price increase over the next 10 days.",
-    "Ensured a positive expected return from the ensemble return model.",
-    "The stock is in an upward trend with medium volatility."
+    "Model suggests upside with y_ens_ret_h10 of 0.0045 and p_up_h10 of 0.618",
+    "Uptrend in place supported by trend indicators",
+    "ATR stop bounds allow for a calculated stop within the limits",
+    "No significant earnings or news events impacting outlook"
   ],
   "risk_flags": [],
   "supporting_news_ids": []

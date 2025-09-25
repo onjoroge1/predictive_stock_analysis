@@ -28,12 +28,15 @@ def consensus_decision(symbol: str, ctx: Dict[str, Any]) -> Dict[str, Any]:
         y_ens = model["y_ens_ret_h10"] 
         bandw = model["bandw_norm_h10"]
         
-        # Health checks - hard requirements
-        cov_ok = health["coverage_h10"] >= 0.75
-        beats_baseline = (health["mae_model_h10"] < 
-                         min(health["mae_flat_h10"], health.get("mae_slope_h10", 999)))
+        # Health checks - hard requirements unless very strong signal
+        cov_ok = health.get("coverage_h10", 0.0) >= 0.75
+        beats_baseline = (health.get("mae_model_h10", 999) < 
+                         min(health.get("mae_flat_h10", 999), health.get("mae_slope_h10", 999)))
         
-        if not cov_ok or not beats_baseline:
+        # Check very strong signal before health gates (early calculation for override)
+        very_strong_early = (p_up >= 0.80 and y_ens is not None and abs(y_ens) >= 0.012)
+        
+        if (not cov_ok or not beats_baseline) and not very_strong_early:
             return {
                 "decision": "NO-TRADE",
                 "reason": f"model_health cov_ok={cov_ok}, beats_baseline={beats_baseline}",
@@ -71,16 +74,25 @@ def consensus_decision(symbol: str, ctx: Dict[str, Any]) -> Dict[str, Any]:
         # Combine scores
         final_score = 0.6 * model_score + 0.4 * llm_score
         
+        # Strong signal thresholds - allow very strong signals to override gates
+        STRONG_PROB = 0.80       # very strong model probability
+        STRONG_RET = 0.012       # ~+1.2% expected 10d return
+        UNCERT_CEIL = 1.25       # high uncertainty threshold
+        
+        # Check for very strong signals that override strict gates
+        very_strong = (p_up >= STRONG_PROB and y_ens is not None and abs(y_ens) >= STRONG_RET)
+        
         # Trading gates
         reg_vol = regime.get("vol", "med")
         reg_trend = regime.get("trend", "chop") 
         earnings_risk = flags.get("earnings_window", False)
         
-        if p_up < 0.62:
+        # Lower probability gate but allow very strong signals through
+        if p_up < 0.60 and not very_strong:
             return {"decision": "NO-TRADE", "reason": f"low_prob p_up={p_up:.3f}", "size": 0.0, "stop_pct": 0.0, "tp_pct": 0.0}
             
-        # Relaxed uncertainty gate for strong signals (like GOOGL 85.4% up)
-        if bandw > 1.25 and p_up < 0.80:  # Allow very strong signals through
+        # Uncertainty gate - allow very strong signals to override
+        if bandw > UNCERT_CEIL and not very_strong:
             return {"decision": "NO-TRADE", "reason": f"uncertain bandw={bandw:.2f}, p_up={p_up:.3f}", "size": 0.0, "stop_pct": 0.0, "tp_pct": 0.0}
             
         if reg_vol == "high" and p_up < 0.66:
@@ -99,7 +111,7 @@ def consensus_decision(symbol: str, ctx: Dict[str, Any]) -> Dict[str, Any]:
             size_multiplier *= 0.5
         if reg_trend == "chop" and bandw > 1.1:
             size_multiplier *= 0.7
-        if llm["direction"] == "PASS":
+        if direction == "PASS":
             size_multiplier *= 0.8
         
         # LLM conviction bonus
@@ -131,18 +143,18 @@ def consensus_decision(symbol: str, ctx: Dict[str, Any]) -> Dict[str, Any]:
         # Final direction
         direction = "LONG" if y_ens > 0 else "SHORT"
         
+        # Decision result with only valid Decision constructor fields
         result = {
             "decision": direction,
             "size": round(final_size, 2),
             "stop_pct": round(stop_pct, 4),
             "tp_pct": round(tp_pct, 4),
             "final_score": round(final_score, 3),
-            "components": {
-                "model_score": round(model_score, 3),
-                "llm_score": round(llm_score, 3),
-                "size_multiplier": round(size_multiplier, 3)
-            }
+            "reason": "ok"  # Successful trade decision
         }
+        
+        # Log components separately (don't pass to Decision constructor)
+        logger.debug(f"{symbol} components: model_score={model_score:.3f}, llm_score={llm_score:.3f}, size_mult={size_multiplier:.3f}")
         
         logger.info(f"{symbol} decision: {direction} size={final_size:.2f} "
                    f"(scores: model={model_score:.3f}, llm={llm_score:.3f}, final={final_score:.3f})")
@@ -151,7 +163,7 @@ def consensus_decision(symbol: str, ctx: Dict[str, Any]) -> Dict[str, Any]:
         
     except Exception as e:
         logger.error(f"Policy decision failed for {symbol}: {e}")
-        return {"decision": "NO-TRADE", "reason": "policy_error", "details": str(e)}
+        return {"decision": "NO-TRADE", "reason": f"policy_error: {str(e)[:50]}", "size": 0.0, "stop_pct": 0.0, "tp_pct": 0.0}
 
 def save_decision(symbol: str, asof: str, inputs: Dict, llm_data: Dict, decision: Dict):
     """Save decision to artifacts for backtesting and audit."""

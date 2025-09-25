@@ -61,11 +61,11 @@
   },
   "llm": null,
   "decision": {
-    "decision": "NO-TRADE",
-    "size": 0.0,
-    "stop_pct": 0.0,
-    "tp_pct": 0.0,
-    "final_score": null,
-    "reason": "low_prob p_up=0.618"
+    "decision": "LONG",
+    "size": 0.64,
+    "stop_pct": 0.0191,
+    "tp_pct": 0.0326,
+    "final_score": 0.145,
+    "reason": "ok"
   }
 }
