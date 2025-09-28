@@ -1,7 +1,7 @@
 {
   "symbol": "AAPL",
-  "timestamp": "2025-09-25T17:13:17.252023+00:00",
-  "current_price": 252.31,
+  "timestamp": "2025-09-28T16:38:31.332678+00:00",
+  "current_price": 255.46001,
   "interval": "1day",
   "horizons": [
     5,
@@ -10,83 +10,106 @@
   ],
   "predictions": {
     "h5": {
-      "probability_up": 0.4460112848880322,
-      "direction_pred": 0,
-      "confidence": 0.10797743022393558,
-      "expected_return": -0.0026994357555983894,
-      "predicted_price": 251.62890536450496,
-      "band_p10": 251.62890536450496,
-      "band_p50": 363.85823676109686,
-      "band_p90": 503.2578107290099,
-      "band_width_norm": 0.9973005642444016,
+      "probability_up": 0.5625,
+      "probability_down": 0.4375,
+      "direction_pred": 1,
+      "confidence": 0.7867125,
+      "expected_return": -0.009119870675870839,
+      "predicted_price": 253.13024774594334,
+      "ret_p10": -0.0016614236044573346,
+      "ret_p50": 0.08780697898390027,
+      "ret_p90": 0.1250877892950535,
+      "band_p10": 255.03558270939112,
+      "band_p50": 277.89118172929693,
+      "band_p90": 287.41493790419224,
+      "band_width_norm": 0.12674921289951066,
       "horizon_days": 5
     },
     "h10": {
-      "probability_up": 0.453281505167188,
-      "direction_pred": 0,
-      "confidence": 0.09343698966562397,
-      "expected_return": -0.0023359247416405993,
-      "predicted_price": 251.72062282843666,
-      "band_p10": 251.72062282843666,
-      "band_p50": 365.8209256257325,
-      "band_p90": 503.4412456568733,
-      "band_width_norm": 0.9976640752583594,
+      "probability_up": 0.5833333333333334,
+      "probability_down": 0.41666666666666663,
+      "direction_pred": 1,
+      "confidence": 0.79065,
+      "expected_return": -0.017707201512831224,
+      "predicted_price": 250.93652812446012,
+      "ret_p10": -0.010313392080862434,
+      "ret_p50": 0.0783796444972749,
+      "ret_p90": 0.11533736562484524,
+      "band_p10": 252.82535075588896,
+      "band_p50": 275.4828747670703,
+      "band_p90": 284.9240945758967,
+      "band_width_norm": 0.12565075770570788,
       "horizon_days": 10
     },
     "h20": {
-      "probability_up": 0.35882889639712723,
-      "direction_pred": 0,
-      "confidence": 0.28234220720574554,
-      "expected_return": -0.007058555180143639,
-      "predicted_price": 250.52905594249796,
-      "band_p10": 250.52905594249796,
-      "band_p50": 340.4261206017586,
-      "band_p90": 501.0581118849959,
-      "band_width_norm": 0.9929414448198564,
+      "probability_up": 0.7708333333333334,
+      "probability_down": 0.22916666666666663,
+      "direction_pred": 1,
+      "confidence": 0.95,
+      "expected_return": -0.03361188040085466,
+      "predicted_price": 246.8735186966789,
+      "ret_p10": -0.026337786968998887,
+      "ret_p50": 0.060919186687215875,
+      "ret_p90": 0.09727851119834721,
+      "band_p10": 248.73175867752167,
+      "band_p50": 271.02242604030806,
+      "band_p90": 280.3107794435149,
+      "band_width_norm": 0.12361629816734611,
       "horizon_days": 20
     },
     "regime": {
       "vol": "med",
       "trend": "up",
-      "r2": 0.5171548538641011
+      "r2": 0.6140343941363667
     },
-    "band_width_norm_h10": 0.9976640752583594
+    "band_width_norm_h10": 0.12565075770570788
   },
   "baselines": {
     "h5": {
-      "flat": 252.31,
-      "slope": 257.2826671616541,
+      "flat": 255.46001,
+      "slope": 261.71658862030074,
       "flat_return": 0.0,
-      "slope_return": 0.019708561538005237
+      "slope_return": 0.024491420869750726
     },
     "h10": {
-      "flat": 252.31,
-      "slope": 262.2553343233082,
+      "flat": 255.46001,
+      "slope": 267.9731672406015,
       "flat_return": 0.0,
-      "slope_return": 0.039417123076010474
+      "slope_return": 0.048982841739501674
     },
     "h20": {
-      "flat": 252.31,
-      "slope": 272.2006686466164,
+      "flat": 255.46001,
+      "slope": 280.48632448120304,
       "flat_return": 0.0,
-      "slope_return": 0.07883424615202095
+      "slope_return": 0.09796568347900335
     }
   },
-  "metrics": null,
+  "metrics": {
+    "symbol": "AAPL",
+    "interval": "1day",
+    "timestamp": "2025-09-28T16:38:31.320623+00:00",
+    "sample_count": 250,
+    "horizons": {}
+  },
   "trading_decision": {
     "decision": {
-      "decision": "NO-TRADE",
+      "decision": "PASS",
       "size": 0.0,
-      "stop_pct": 0.0,
-      "tp_pct": 0.0,
-      "final_score": null,
-      "reason": "OpenAI: PASS@0%, low_prob p_up=0.453"
+      "reason": "insufficient_signal",
+      "confidence": 0.79065
     },
     "context": {
-      "llm": {}
-    },
-    "symbol": "AAPL",
-    "asof": "2025-09-23"
+      "llm": {
+        "schema": "ai_trade.v1",
+        "action": "PASS",
+        "entry_price": 255.46001,
+        "confidence": 0.79065,
+        "uncertainty": "MEDIUM",
+        "rationales": [
+          "Model prediction: 0.583 up probability"
+        ]
+      }
+    }
   },
   "data_freshness": "cached",
   "model_version": "v1",

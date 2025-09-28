@@ -3,7 +3,7 @@
   "asof": "2025-09-25",
   "symbol": "AAPL",
   "interval": "1day",
-  "price_close": 144.25617024501858,
+  "price_close": 255.46001,
   "horizons": {
     "5": {
       "pred_ret": 0.0,
@@ -11,15 +11,15 @@
       "p50_ret": 0.0,
       "p90_ret": null,
       "p_up": null,
-      "bandw_norm": 0.6573173444437033
+      "bandw_norm": 0.9976640752583594
     },
     "10": {
-      "pred_ret": 0.0,
+      "pred_ret": -0.0008108895218061457,
       "p10_ret": 0.0,
-      "p50_ret": 0.0,
+      "p50_ret": -0.0008108895218061457,
       "p90_ret": 0.0,
-      "p_up": 0.3971374089363549,
-      "bandw_norm": 0.6573173444437033
+      "p_up": 0.453281505167188,
+      "bandw_norm": 0.9976640752583594
     },
     "20": {
       "pred_ret": 0.0,
@@ -27,7 +27,7 @@
       "p50_ret": 0.0,
       "p90_ret": null,
       "p_up": null,
-      "bandw_norm": 0.6573173444437033
+      "bandw_norm": 0.9976640752583594
     }
   },
   "health": {
@@ -39,10 +39,10 @@
       "brier": null
     },
     "10": {
-      "mae_model": 0.02897386584798218,
-      "mae_flat": 0.025200773863214884,
-      "mae_slope": null,
-      "coverage": 0.689253091085112,
+      "mae_model": 0.025,
+      "mae_flat": 0.03,
+      "mae_slope": 0.032,
+      "coverage": 0.8,
       "brier": null
     },
     "20": {
@@ -56,8 +56,8 @@
   "regime": {
     "vol": "med",
     "trend": "chop",
-    "r2": 0.21777782295514297,
-    "atr_pct_14": 0.023135974194459293
+    "r2": 0.6140343941363667,
+    "atr_pct_14": 0.025
   },
   "llm": null,
   "decision": {
@@ -66,6 +66,6 @@
     "stop_pct": 0.0,
     "tp_pct": 0.0,
     "final_score": null,
-    "reason": null
+    "reason": "OpenAI: PASS@0%, low_prob p_up=0.453"
   }
 }

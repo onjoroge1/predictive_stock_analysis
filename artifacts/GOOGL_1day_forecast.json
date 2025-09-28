@@ -1,7 +1,7 @@
 {
   "symbol": "GOOGL",
-  "timestamp": "2025-09-25T17:07:16.527580+00:00",
-  "current_price": 251.66,
+  "timestamp": "2025-09-28T02:34:57.073588+00:00",
+  "current_price": 246.53999,
   "interval": "1day",
   "horizons": [
     5,
@@ -10,83 +10,94 @@
   ],
   "predictions": {
     "h5": {
-      "probability_up": 0.5618060113345723,
+      "probability_up": 0.5506493506493506,
       "direction_pred": 1,
-      "confidence": 0.12361202266914462,
-      "expected_return": 0.0030903005667286157,
-      "predicted_price": 252.43770504062292,
-      "band_p10": 293.77453960864625,
-      "band_p50": 394.25872521994853,
-      "band_p90": 546.2122446492692,
-      "band_width_norm": 1.0030903005667289,
+      "confidence": 0.10129870129870122,
+      "expected_return": 0.0025324675324675306,
+      "predicted_price": 247.16434452012987,
+      "band_p10": 249.6718825996287,
+      "band_p50": 247.16434452012987,
+      "band_p90": 290.405852180125,
+      "band_width_norm": 0.16522256523372256,
       "horizon_days": 5
     },
     "h10": {
-      "probability_up": 0.6184500133407728,
+      "probability_up": 0.5662337662337662,
       "direction_pred": 1,
-      "confidence": 0.23690002668154553,
-      "expected_return": 0.0059225006670386385,
-      "predicted_price": 253.15045651786696,
-      "band_p10": 375.1063880291532,
-      "band_p50": 409.71135972856445,
-      "band_p90": 619.1534777787433,
-      "band_width_norm": 0.9697492241500044,
+      "confidence": 0.1324675324675324,
+      "expected_return": 0.0033116883116883103,
+      "predicted_price": 247.35645360324676,
+      "band_p10": 249.86594067276786,
+      "band_p50": 247.35645360324676,
+      "band_p90": 290.6315708294003,
+      "band_width_norm": 0.16535098487118632,
       "horizon_days": 10
     },
     "h20": {
-      "probability_up": 0.8535936689982139,
+      "probability_up": 0.574025974025974,
       "direction_pred": 1,
-      "confidence": 0.7071873379964277,
-      "expected_return": 0.017679683449910694,
-      "predicted_price": 256.1092691370045,
-      "band_p10": 434.991633315863,
-      "band_p50": 474.72251984411116,
-      "band_p90": 654.4354911308839,
-      "band_width_norm": 0.8719854478861196,
+      "confidence": 0.148051948051948,
+      "expected_return": 0.0037012987012987,
+      "predicted_price": 247.4525081448052,
+      "band_p10": 249.96296970933744,
+      "band_p50": 247.4525081448052,
+      "band_p90": 290.74443015403796,
+      "band_width_norm": 0.16541519468991833,
       "horizon_days": 20
     },
     "regime": {
       "vol": "med",
       "trend": "up",
-      "r2": 0.9017024237348681
+      "r2": 0.6816542709474813
     },
-    "band_width_norm_h10": 0.9697492241500044
+    "band_width_norm_h10": 0.16535098487118632
   },
   "baselines": {
     "h5": {
-      "flat": 251.66,
-      "slope": 265.0196612706767,
+      "flat": 246.53999,
+      "slope": 255.12667994736842,
       "flat_return": 0.0,
-      "slope_return": 0.05308615302661009
+      "slope_return": 0.03482879165918855
     },
     "h10": {
-      "flat": 251.66,
-      "slope": 278.37932254135336,
+      "flat": 246.53999,
+      "slope": 263.71336989473684,
       "flat_return": 0.0,
-      "slope_return": 0.10617230605322008
+      "slope_return": 0.0696575833183771
     },
     "h20": {
-      "flat": 251.66,
-      "slope": 305.0986450827067,
+      "flat": 246.53999,
+      "slope": 280.88674978947364,
       "flat_return": 0.0,
-      "slope_return": 0.21234461210644004
+      "slope_return": 0.13931516663675395
     }
   },
-  "metrics": null,
+  "metrics": {
+    "symbol": "GOOGL",
+    "interval": "1day",
+    "timestamp": "2025-09-28T02:34:57.063806+00:00",
+    "sample_count": 250,
+    "horizons": {}
+  },
   "trading_decision": {
     "decision": {
-      "decision": "LONG",
-      "size": 0.64,
-      "stop_pct": 0.0198,
-      "tp_pct": 0.0418,
-      "final_score": 0.145,
-      "reason": "OpenAI: BUY@1%, weak-signals, score=0.14"
+      "decision": "PASS",
+      "size": 0.0,
+      "reason": "insufficient_signal",
+      "confidence": 0.1324675324675324
     },
     "context": {
-      "llm": {}
-    },
-    "symbol": "GOOGL",
-    "asof": "2025-09-22"
+      "llm": {
+        "schema": "ai_trade.v1",
+        "action": "PASS",
+        "entry_price": 246.53999,
+        "confidence": 0.1324675324675324,
+        "uncertainty": "MEDIUM",
+        "rationales": [
+          "Model prediction: 0.566 up probability"
+        ]
+      }
+    }
   },
   "data_freshness": "cached",
   "model_version": "v1",

@@ -3,74 +3,49 @@ version=v4
 num_class=1
 num_tree_per_iteration=1
 label_index=0
-max_feature_idx=26
+max_feature_idx=27
 objective=binary sigmoid:1
-feature_names=Column_0 Column_1 Column_2 Column_3 Column_4 Column_5 Column_6 Column_7 Column_8 Column_9 Column_10 Column_11 Column_12 Column_13 Column_14 Column_15 Column_16 Column_17 Column_18 Column_19 Column_20 Column_21 Column_22 Column_23 Column_24 Column_25 Column_26
-feature_infos=[-5.280858294030697:5.5446385393370763] [-3.9791381233575072:2.7512099846583045] [-2.8945428199457672:2.8632794182861452] [-2.317168484259716:2.8633178374877311] [-2.4417381811316412:3.0997215009488253] [-2.3081677737021882:2.2831448879294181] [-1.6940724636689215:1.4986001173972658] [-1.9481265199351201:1.4678607815477347] [-1.8985893605970607:1.1382671373838387] [-2.1863774836597143:2.0338637362943182] [-2.0400447306836682:1.4509641882273805] [-1.8777272117594233:1.4378768715664885] [-1.5442387535869324:3.1152696546936025] [-4.110088634682044:3.2240213327855693] [-2.2897218028048933:2.1154156440669301] [-2.3979135263176454:2.2843241485172467] [-1.3554734345660475:2.1250982161732863] [-1.4212508737562903:2.2550804798910744] none none [-0.50800050800076202:1.968501968502953] [-0.49999999999999994:1.9999999999999998] [-0.49999999999999994:1.9999999999999998] [-0.5:2] none none none
-tree_sizes=752 777
+feature_names=ret_1 ret_3 ret_5 ret_10 ret_20 lr_slope_20 lr_r2_20 lr_slope_50 lr_r2_50 rsi_14 macd macd_signal boll_bw signed_money_flow_5 signed_money_flow_20 vwap_dev atr_pct_14 realized_vol_20 beta_spy_60 beta_sector_60 dow_0 dow_1 dow_2 dow_3 dow_4 earnings_pre3 earnings_post3 market_cap_log
+feature_infos=none none none none none none none none none none none none none none none none none none none none none none none none none none none none
+tree_sizes=242
 
 Tree=0
-num_leaves=6
+num_leaves=1
 num_cat=0
-split_feature=16 6 6 6 10
-split_gain=14.287 9.61683 6.94015 3.87664 2.11301
-threshold=0.99068313608072078 0.96881648637869466 -0.69864063892697037 -0.0023568631414537795 -0.19208831084496905
-decision_type=2 2 2 2 2
-left_child=1 2 -1 -4 -5
-right_child=-2 -3 3 4 -6
-leaf_value=0.31638631500359038 0.3780907798555958 0.29423467029939765 0.3745343823520963 0.35600367957070433 0.32835469446830989
-leaf_weight=7.0423666834831264 8.0137276053428632 4.8568046092987052 4.8568046092987087 4.8568046092987069 5.0996448397636387
-leaf_count=29 33 20 20 20 21
-internal_value=0.342959 0.332419 0.340905 0.352561 0.341842
-internal_weight=34.7262 26.7124 21.8556 14.8133 9.95645
-internal_count=143 110 90 61 41
+split_feature=
+split_gain=
+threshold=
+decision_type=
+left_child=
+right_child=
+leaf_value=0.20329468017423336
+leaf_weight=
+leaf_count=385
+internal_value=
+internal_weight=
+internal_count=
 is_linear=0
 shrinkage=1
-
-
-Tree=1
-num_leaves=6
-num_cat=0
-split_feature=16 6 1 12 11
-split_gain=13.5119 8.96466 6.74642 4.93862 6.22307
-threshold=0.99068313608072078 0.96881648637869466 -0.64683629921746866 -0.71272122178385766 -0.33408192315759538
-decision_type=2 2 2 2 2
-left_child=1 2 -1 -4 -5
-right_child=-2 -3 3 4 -6
-leaf_value=-0.031032246618551394 0.035483542982510816 -0.045739764376914592 0.030686801890160823 0.016741118544164622 -0.028809459277488066
-leaf_weight=5.09929987788201 7.9620454162359229 4.8933249711990348 5.8253946304321351 6.0708234906196648 4.8605679869651688
-leaf_count=21 33 20 24 25 20
-internal_value=0.0011761 -0.00903562 -0.000817985 0.00837659 -0.00351263
-internal_weight=34.7115 26.7494 21.8561 16.7568 10.9314
-internal_count=143 110 90 69 45
-is_linear=0
-shrinkage=0.03
 
 
 end of trees
 
 feature_importances:
-Column_6=4
-Column_16=2
-Column_1=1
-Column_10=1
-Column_11=1
-Column_12=1
 
 parameters:
 [boosting: gbdt]
 [objective: binary]
-[metric: binary_logloss,auc]
+[metric: binary_logloss]
 [tree_learner: serial]
 [device_type: cpu]
 [data_sample_strategy: bagging]
 [data: ]
 [valid: ]
-[num_iterations: 600]
+[num_iterations: 800]
 [learning_rate: 0.03]
 [num_leaves: 31]
-[num_threads: 0]
-[seed: 42]
+[num_threads: 4]
+[seed: 123]
 [deterministic: 0]
 [force_col_wise: 0]
 [force_row_wise: 0]
@@ -78,17 +53,17 @@ parameters:
 [max_depth: -1]
 [min_data_in_leaf: 20]
 [min_sum_hessian_in_leaf: 0.001]
-[bagging_fraction: 0.8]
+[bagging_fraction: 0.9]
 [pos_bagging_fraction: 1]
 [neg_bagging_fraction: 1]
-[bagging_freq: 5]
-[bagging_seed: 400]
+[bagging_freq: 0]
+[bagging_seed: 19053]
 [bagging_by_query: 0]
 [feature_fraction: 0.9]
 [feature_fraction_bynode: 1]
-[feature_fraction_seed: 30056]
+[feature_fraction_seed: 13104]
 [extra_trees: 0]
-[extra_seed: 12879]
+[extra_seed: 3265]
 [early_stopping_round: 0]
 [early_stopping_min_delta: 0]
 [first_metric_only: 0]
@@ -102,7 +77,7 @@ parameters:
 [skip_drop: 0.5]
 [xgboost_dart_mode: 0]
 [uniform_drop: 0]
-[drop_seed: 17869]
+[drop_seed: 23075]
 [top_rate: 0.2]
 [other_rate: 0.1]
 [min_data_per_group: 100]
@@ -123,7 +98,7 @@ parameters:
 [cegb_penalty_feature_coupled: ]
 [path_smooth: 0]
 [interaction_constraints: ]
-[verbosity: -1]
+[verbosity: 1]
 [saved_feature_importance_type: 0]
 [use_quantized_grad: 0]
 [num_grad_quant_bins: 4]
@@ -134,7 +109,7 @@ parameters:
 [max_bin_by_feature: ]
 [min_data_in_bin: 3]
 [bin_construct_sample_cnt: 200000]
-[data_random_seed: 175]
+[data_random_seed: 440]
 [is_enable_sparse: 1]
 [enable_bundle: 1]
 [use_missing: 1]
@@ -151,7 +126,7 @@ parameters:
 [forcedbins_filename: ]
 [precise_float_parser: 0]
 [parser_config_file: ]
-[objective_seed: 16083]
+[objective_seed: 32363]
 [num_class: 1]
 [is_unbalance: 0]
 [scale_pos_weight: 1]
@@ -181,4 +156,4 @@ parameters:
 
 end of parameters
 
-pandas_categorical:null
+pandas_categorical:[]

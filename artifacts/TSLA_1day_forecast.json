@@ -1,7 +1,7 @@
 {
   "symbol": "TSLA",
-  "timestamp": "2025-09-25T17:03:01.061439+00:00",
-  "current_price": 442.79001,
+  "timestamp": "2025-09-28T16:33:04.317256+00:00",
+  "current_price": 440.39999,
   "interval": "1day",
   "horizons": [
     5,
@@ -10,83 +10,94 @@
   ],
   "predictions": {
     "h5": {
-      "probability_up": 0.3892434534174745,
+      "probability_up": 0.5520833333333334,
       "direction_pred": 0,
-      "confidence": 0.22151309316505097,
-      "expected_return": -0.005537827329126274,
-      "predicted_price": 440.33791538155793,
-      "band_p10": 434.8700641267627,
-      "band_p50": 611.7365662353272,
-      "band_p90": 877.1861494687969,
-      "band_width_norm": 0.9989296852971777,
+      "confidence": 0.06250000000000006,
+      "expected_return": 0.0006250000000000004,
+      "predicted_price": 440.67523999375004,
+      "band_p10": 412.7287736989581,
+      "band_p50": 440.67523999375004,
+      "band_p90": 552.9158289870898,
+      "band_width_norm": 0.31831757146073425,
       "horizon_days": 5
     },
     "h10": {
-      "probability_up": 0.16621307643409394,
-      "direction_pred": 0,
-      "confidence": 0.6675738471318121,
-      "expected_return": -0.016689346178295303,
-      "predicted_price": 435.40013423881913,
-      "band_p10": 401.35752975106504,
-      "band_p50": 507.7693300304707,
-      "band_p90": 827.168132227915,
-      "band_width_norm": 0.9616535894223311,
+      "probability_up": 0.6458333333333334,
+      "direction_pred": 1,
+      "confidence": 0.17500000000000007,
+      "expected_return": 0.0017500000000000005,
+      "predicted_price": 441.1706899825,
+      "band_p10": 413.19280355071203,
+      "band_p50": 441.1706899825,
+      "band_p90": 553.5374707685868,
+      "band_width_norm": 0.3186754550513835,
       "horizon_days": 10
     },
     "h20": {
-      "probability_up": 0.07135829828275266,
-      "direction_pred": 0,
-      "confidence": 0.8572834034344947,
-      "expected_return": -0.02143208508586237,
-      "predicted_price": 433.30009683051014,
-      "band_p10": 449.74540418429564,
-      "band_p50": 464.2196543860873,
-      "band_p90": 735.0713712472362,
-      "band_width_norm": 0.6443821238490467,
+      "probability_up": 0.7083333333333334,
+      "direction_pred": 1,
+      "confidence": 0.25000000000000006,
+      "expected_return": 0.0025000000000000005,
+      "predicted_price": 441.500989975,
+      "band_p10": 413.50215678521465,
+      "band_p50": 441.500989975,
+      "band_p90": 553.9518986229181,
+      "band_width_norm": 0.3189140441118162,
       "horizon_days": 20
     },
     "regime": {
       "vol": "high",
       "trend": "up",
-      "r2": 0.854914813811018
+      "r2": 0.8982140762285996
     },
-    "band_width_norm_h10": 0.9616535894223311
+    "band_width_norm_h10": 0.3186754550513835
   },
   "baselines": {
     "h5": {
-      "flat": 442.79001,
-      "slope": 475.0029807518797,
+      "flat": 440.39999,
+      "slope": 474.5142024511278,
       "flat_return": 0.0,
-      "slope_return": 0.07274999440904213
+      "slope_return": 0.07746188289224938
     },
     "h10": {
-      "flat": 442.79001,
-      "slope": 507.21595150375936,
+      "flat": 440.39999,
+      "slope": 508.6284149022556,
       "flat_return": 0.0,
-      "slope_return": 0.14549998881808412
+      "slope_return": 0.15492376578449876
     },
     "h20": {
-      "flat": 442.79001,
-      "slope": 571.6418930075188,
+      "flat": 440.39999,
+      "slope": 576.8568398045112,
       "flat_return": 0.0,
-      "slope_return": 0.2909999776361684
+      "slope_return": 0.3098475315689975
     }
   },
-  "metrics": null,
+  "metrics": {
+    "symbol": "TSLA",
+    "interval": "1day",
+    "timestamp": "2025-09-28T16:33:04.276911+00:00",
+    "sample_count": 250,
+    "horizons": {}
+  },
   "trading_decision": {
     "decision": {
-      "decision": "NO-TRADE",
+      "decision": "PASS",
       "size": 0.0,
-      "stop_pct": 0.0,
-      "tp_pct": 0.0,
-      "final_score": null,
-      "reason": "low_prob p_up=0.166"
+      "reason": "insufficient_signal",
+      "confidence": 0.17500000000000007
     },
     "context": {
-      "llm": {}
-    },
-    "symbol": "TSLA",
-    "asof": "2025-09-23"
+      "llm": {
+        "schema": "ai_trade.v1",
+        "action": "PASS",
+        "entry_price": 440.39999,
+        "confidence": 0.17500000000000007,
+        "uncertainty": "MEDIUM",
+        "rationales": [
+          "Model prediction: 0.646 up probability"
+        ]
+      }
+    }
   },
   "data_freshness": "cached",
   "model_version": "v1",

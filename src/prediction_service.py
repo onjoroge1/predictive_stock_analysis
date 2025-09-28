@@ -12,6 +12,33 @@ from datetime import datetime, timezone
 import pandas as pd
 import numpy as np
 from typing import Dict, List, Optional, Any
+import lightgbm as lgb
+import math
+
+def _safe_num(x, default=None):
+    """Safely convert value to float, returning default if conversion fails."""
+    try:
+        return float(x)
+    except:
+        return default
+
+def safe_get(d, key, default=None):
+    """Safely get value from dictionary, returning default if key not found or d is None."""
+    return d[key] if isinstance(d, dict) and key in d else default
+
+def _arith_from_logret(r_log: float) -> float:
+    """Convert log-return to arithmetic return (e.g., 0.01 -> ~1.005...)."""
+    try:
+        return math.expm1(float(r_log))
+    except Exception:
+        return 0.0
+
+def _price_from_logret(price_now: float, r_log: float) -> float:
+    """Convert log-return to price prediction."""
+    try:
+        return float(price_now) * math.exp(float(r_log))
+    except Exception:
+        return float(price_now)
 
 # Add src to path if needed
 import sys
@@ -27,7 +54,7 @@ from features import build_features, FEATURES, load_feature_manifest
 from models_lgbm import LGBMDirectionModel
 from snapshot import PredictionSnapshot, BaselineModels, MetricsTracker
 from conformal import MultiQuantileConformalPredictor
-from decide import DecisionEngine
+# DecisionEngine removed - using standalone decide.py module
 
 logger = logging.getLogger(__name__)
 
@@ -45,10 +72,11 @@ class RealTimePredictionService:
         self.feature_engines = {}
         self.snapshot = PredictionSnapshot()
         self.metrics = MetricsTracker()
-        self.decision_engine = DecisionEngine()
+        # DecisionEngine removed - using standalone decide.py module
         
-        # API key
-        self.api_key = os.getenv('TWELVE_DATA_API_KEY', 'demo')
+        # API key - use environment configuration
+        from env_config import get_api_key
+        self.api_key = get_api_key('TWELVE_DATA_API_KEY')
         
         # Load trained models
         self._load_trained_models()
@@ -94,9 +122,11 @@ class RealTimePredictionService:
         for symbol in self.models:
             try:
                 # Load feature manifest if available
-                manifest_path = f"models/scalers/{symbol}_1day_features.pkl"
+                manifest_path = f"models/checkpoints/feature_manifest_{symbol}.json"
                 if os.path.exists(manifest_path):
-                    manifest = load_feature_manifest(manifest_path)
+                    import json
+                    with open(manifest_path, 'r') as f:
+                        manifest = json.load(f)
                     training_features = manifest['features']
                     
                     # Compare with expected features
@@ -144,6 +174,22 @@ class RealTimePredictionService:
         else:
             logger.info("✓ All loaded models have aligned features")
     
+    def _load_lgb(self, path: str):
+        """Load LightGBM model with consistent probability function."""
+        import lightgbm as lgb
+        import numpy as np
+        
+        booster = lgb.Booster(model_file=str(path))
+        
+        # Always return class-1 prob; shape is (n,)
+        def predict_proba(X):
+            p1 = booster.predict(np.asarray(X), raw_score=False)
+            if p1.ndim == 1:  # binary case
+                return np.column_stack([1.0 - p1, p1])
+            return p1
+            
+        return booster, predict_proba
+    
     def _load_symbol_models(self, symbol: str) -> Optional[Dict]:
         """Load trained models for a specific symbol."""
         
@@ -151,20 +197,19 @@ class RealTimePredictionService:
         script_dir = os.path.dirname(os.path.abspath(__file__))
         workspace_root = os.path.dirname(script_dir)
         
-        # Load feature scaler (try per-symbol format first)
-        scaler_path = os.path.join(workspace_root, "models", "scalers", f"{symbol}_1day_scaler.pkl")
+        # Load feature scaler (new format)
+        scaler_path = os.path.join(workspace_root, "models", "checkpoints", f"feature_scaler_{symbol}.pkl")
         if not os.path.exists(scaler_path):
-            # Fallback to old format
-            scaler_path = os.path.join(workspace_root, "models", "checkpoints", f"feature_scaler_{symbol}.pkl")
-            if not os.path.exists(scaler_path):
-                logger.warning(f"No scaler found for {symbol} at {scaler_path}")
-                return None
+            logger.warning(f"No scaler found for {symbol} at {scaler_path}")
+            return None
             
-        with open(scaler_path, 'rb') as f:
-            scaler = pickle.load(f)
+        import joblib
+        scaler = joblib.load(scaler_path)
         
         # Load LightGBM models and conformal predictors
         lgbm_model = LGBMDirectionModel(self.config.get('model', {}).get('lgbm', {}))
+        lgbm_model.models = {}  # Initialize models dict
+        lgbm_regression_models = {}  # New: regression models
         conformal_predictors = {}
         horizons = self.config['labels']['horizons']
         loaded_horizons = []
@@ -172,17 +217,48 @@ class RealTimePredictionService:
         for h in horizons:
             horizon_name = f'h{h}'
             model_path = os.path.join(workspace_root, "models", "checkpoints", f"lgbm_{symbol}_{horizon_name}.txt")
-            conformal_path = os.path.join(workspace_root, "models", "checkpoints", f"{symbol}_{horizon_name}_conformal.pkl")
+            reg_model_path = os.path.join(workspace_root, "models", "checkpoints", f"lgbm_reg_{symbol}_{horizon_name}.txt")
+            conformal_path = os.path.join(workspace_root, "models", "checkpoints", f"{symbol}_{horizon_name}_conformal.json")
+            calibrator_path = os.path.join(workspace_root, "models", "checkpoints", f"{symbol}_{horizon_name}_calibrator.pkl")
             
             if os.path.exists(model_path):
-                lgbm_model.load_model(horizon_name, model_path)
+                # Use consistent LightGBM native loader
+                booster, proba_fn = self._load_lgb(model_path)
+                lgbm_model.models[horizon_name] = booster
+                lgbm_model.proba_functions = getattr(lgbm_model, 'proba_functions', {})
+                lgbm_model.proba_functions[horizon_name] = proba_fn
                 loaded_horizons.append(horizon_name)
                 
-                # Load conformal predictor if available
+                # Load calibrator if available
+                if os.path.exists(calibrator_path):
+                    import joblib
+                    calibrator = joblib.load(calibrator_path)
+                    if 'calibrator' not in lgbm_model.models:
+                        lgbm_model.models['calibrator'] = {}
+                    lgbm_model.models['calibrator'][horizon_name] = calibrator
+                
+                # Load regression model if available
+                if os.path.exists(reg_model_path):
+                    try:
+                        reg_booster = lgb.Booster(model_file=str(reg_model_path))
+                        lgbm_regression_models[horizon_name] = reg_booster
+                        logger.info(f"Loaded regression model for {symbol} {horizon_name}")
+                    except Exception as e:
+                        logger.warning(f"Failed to load regression model for {symbol} {horizon_name}: {e}")
+                
+                # Load conformal predictor if available (JSON format)
                 if os.path.exists(conformal_path):
-                    with open(conformal_path, 'rb') as f:
-                        conformal_predictors[horizon_name] = pickle.load(f)
-                    logger.info(f"Loaded conformal predictor for {symbol} {horizon_name}")
+                    try:
+                        with open(conformal_path, 'r') as f:
+                            conf_data = json.load(f)
+                        
+                        def get_ret_quantiles():
+                            return conf_data["ret_p10"], conf_data["ret_p50"], conf_data["ret_p90"]
+                        
+                        conformal_predictors[horizon_name] = get_ret_quantiles
+                        logger.info(f"Loaded conformal predictor for {symbol} {horizon_name}")
+                    except Exception as e:
+                        logger.warning(f"Failed to load conformal predictor for {symbol} {horizon_name}: {e}")
         
         if not loaded_horizons:
             return None
@@ -190,7 +266,9 @@ class RealTimePredictionService:
         return {
             'scaler': scaler,
             'lgbm': lgbm_model,
+            'lgbm_regression': lgbm_regression_models,  # New: regression models
             'conformal': conformal_predictors,
+            'calibrator': getattr(lgbm_model, 'models', {}).get('calibrator', {}),
             'horizons': loaded_horizons,
             'feature_engine': None  # Will be created as needed
         }
@@ -231,33 +309,77 @@ class RealTimePredictionService:
                 
             # Use recent data for prediction (last 200 bars)
             df_recent = df.tail(200).copy()
-            current_price = float(df_recent['close'].iloc[-1])
+            current_price = _safe_num(df_recent['close'].iloc[-1], 0.0)
             current_time = df_recent.index[-1]
             
-            # Build features using new standardized function
+            # Defensive check for current_price
+            if current_price <= 0:
+                logger.error(f"Invalid current_price for {symbol}: {current_price}")
+                return {
+                    "symbol": symbol,
+                    "timestamp": current_time,
+                    "error": "invalid_price",
+                    "trading_decision": {"decision": "NO-TRADE", "reason": "invalid_price"}
+                }
+            
+            # Build features using standardized function (same as training)
+            from features import build_features, FEATURES, check_feature_alignment
             features_df = build_features(df_recent)
             
-            if features_df.empty:
+            # Defensive check for features
+            if features_df is None or features_df.empty:
                 logger.error(f"Failed to build features for {symbol}")
-                return None
+                return {
+                    "symbol": symbol,
+                    "timestamp": current_time,
+                    "error": "no_features",
+                    "trading_decision": {"decision": "NO-TRADE", "reason": "no_features"}
+                }
             
-            # Scale features using trained scaler
-            scaler = self.models[symbol]['scaler']
-            features_scaled = pd.DataFrame(
-                scaler.transform(features_df),
-                index=features_df.index,
-                columns=features_df.columns
-            )
+            # Feature alignment check - hard fail if mismatch
+            script_dir = os.path.dirname(os.path.abspath(__file__))
+            workspace_root = os.path.dirname(script_dir)
+            manifest_path = os.path.join(workspace_root, "models", "checkpoints", f"feature_manifest_{symbol}.json")
+            if os.path.exists(manifest_path):
+                with open(manifest_path, 'r') as f:
+                    manifest = json.load(f)
+                expected_features = manifest.get("features", FEATURES)
+                
+                # Strict validation: exact column match required
+                actual_cols = list(features_df.columns)
+                if actual_cols != expected_features:
+                    logger.error(f"Feature mismatch for {symbol}: expected {len(expected_features)} cols, got {len(actual_cols)}")
+                    logger.error(f"Expected: {expected_features[:5]}...")
+                    logger.error(f"Actual: {actual_cols[:5]}...")
+                    return {
+                        "symbol": symbol,
+                        "timestamp": current_time,
+                        "error": f"feature_mismatch: expected {len(expected_features)} cols, got {len(actual_cols)}",
+                        "trading_decision": {"decision": "NO-TRADE", "reason": "feature_mismatch"}
+                    }
             
-            # Get latest features for prediction
-            latest_features = features_scaled.tail(1)
+            # IMPORTANT: pass UN-SCALED latest row; _generate_predictions will scale exactly once
+            latest_features = features_df.tail(1)
             
             if latest_features.empty:
                 logger.error(f"No recent features available for {symbol}")
                 return None
             
+            # Compute a real ATR% from OHLC for confidence (not a standardized z-score)
+            df_recent = df.tail(60).copy()
+            tr = pd.concat(
+                [
+                    (df_recent["high"] - df_recent["low"]),
+                    (df_recent["high"] - df_recent["close"].shift(1)).abs(),
+                    (df_recent["low"] - df_recent["close"].shift(1)).abs(),
+                ],
+                axis=1,
+            ).max(axis=1)
+            atr14 = float(tr.rolling(14, min_periods=5).mean().iloc[-1]) if len(tr) else 0.0
+            atr_pct_14 = (atr14 / float(current_price)) if current_price else 0.0
+            
             # Generate predictions
-            predictions = self._generate_predictions(symbol, latest_features, current_price)
+            predictions = self._generate_predictions(symbol, latest_features, current_price, atr_pct_14=atr_pct_14)
             
             # Get baseline predictions
             baselines = BaselineModels.get_baseline_predictions(
@@ -274,28 +396,52 @@ class RealTimePredictionService:
             
             # Generate trading decision using LLM analysis
             trading_decision = None
+            # Simple trading decision based on predictions
             try:
-                # Prepare model data for decision engine
-                model_data = self._prepare_model_data_for_decision(predictions, recent_metrics, current_price)
-                asof = current_time.strftime('%Y-%m-%d')
+                # Use h10 horizon for decision making
+                horizon = 'h10'
+                if horizon in predictions:
+                    pred = predictions[horizon]
+                    prob_up = pred.get('probability_up', 0.5)
+                    confidence = pred.get('confidence', 0.0)
+                    
+                    # Simple decision logic
+                    if prob_up >= 0.62 and confidence >= 0.35:
+                        decision = "BUY"
+                        size = min((prob_up - 0.5) * 2 * 0.1, 0.1)  # Kelly-lite sizing
+                    elif prob_up <= 0.38 and confidence >= 0.35:
+                        decision = "SELL"
+                        size = min((0.5 - prob_up) * 2 * 0.1, 0.1)
+                    else:
+                        decision = "PASS"
+                        size = 0.0
+                else:
+                    decision = "PASS"
+                    size = 0.0
                 
-                decision_result = self.decision_engine.run_for_symbol(symbol, asof, model_data)
-                
-                # Extract decision and ensure enhanced format is properly placed for UI
                 trading_decision = {
-                    'decision': decision_result.get('decision', {}),
-                    'context': {
-                        'llm': decision_result.get('context', {}).get('llm', {})
+                    "decision": {
+                        "decision": decision,
+                        "size": size,
+                        "reason": "model_signal" if decision != "PASS" else "insufficient_signal",
+                        "confidence": confidence if 'confidence' in locals() else 0.0
                     },
-                    'symbol': decision_result.get('symbol', symbol),
-                    'asof': decision_result.get('asof', asof)
+                    "context": {
+                        "llm": {
+                            "schema": "ai_trade.v1",
+                            "action": decision,
+                            "entry_price": current_price,
+                            "confidence": confidence if 'confidence' in locals() else 0.0,
+                            "uncertainty": "MEDIUM",
+                            "rationales": [f"Model prediction: {prob_up:.3f} up probability"]
+                        }
+                    }
                 }
                 
-                logger.info(f"Generated trading decision for {symbol}: {decision_result.get('decision', {}).get('decision', 'N/A')}")
+                logger.info(f"Generated trading decision for {symbol}: {decision}")
                 
             except Exception as e:
                 logger.error(f"Trading decision failed for {symbol}: {e}")
-                # Provide a normalized fallback decision object (ai_trade.v1 format)
                 trading_decision = {
                     "decision": {
                         "decision": "PASS",
@@ -308,13 +454,9 @@ class RealTimePredictionService:
                             "schema": "ai_trade.v1",
                             "action": "PASS",
                             "entry_price": current_price,
-                            "stop_loss": None,
-                            "take_profit": None,
                             "confidence": 0.0,
                             "uncertainty": "HIGH",
-                            "risk_reward": None,
-                            "rationales": [f"System error: {str(e)[:100]}"],
-                            "risk_flags": ["system_error"]
+                            "rationales": [f"System error: {str(e)[:100]}"]
                         }
                     }
                 }
@@ -358,54 +500,272 @@ class RealTimePredictionService:
             logger.error(f"Error generating predictions for {symbol}: {e}", exc_info=True)
             return None
     
-    def _generate_predictions(self, symbol: str, features: pd.DataFrame, current_price: float) -> Dict[str, Any]:
-        """Generate predictions for all horizons."""
+    def _generate_predictions(
+        self,
+        symbol: str,
+        features: pd.DataFrame,
+        current_price: float,
+        atr_pct_14: float | None = None,
+    ) -> Dict[str, Any]:
+        """Generate predictions for all horizons with defensive guards."""
         
         predictions = {}
-        models = self.models[symbol]
+        models = safe_get(self.models, symbol)
         
-        for horizon in models['horizons']:
+        if models is None:
+            logger.error(f"No models available for {symbol}")
+            return {}
+        
+        # --- FEATURE GUARDS ---
+        if features is None or features.empty:
+            logger.error(f"Empty or None features for {symbol}")
+            return {}
+        
+        # Clean features
+        features = features.replace([np.inf, -np.inf], np.nan)
+        features = features.ffill().bfill()
+        features = features.iloc[-1:]  # latest row only
+        if features.isnull().any(axis=1).iloc[0]:
+            logger.error(f"NaN in latest features for {symbol}")
+            return {}
+        
+        # Ensure current_price is a float
+        current_price = _safe_num(current_price, 0.0)
+        if current_price <= 0:
+            logger.error(f"Invalid current_price for {symbol}: {current_price}")
+            return {}
+        
+        # Check scaler availability
+        scaler = models.get('scaler')
+        if scaler is None:
+            logger.error(f"Missing scaler for {symbol}")
+            return {}
+        
+        try:
+            X_scaled = scaler.transform(features)  # preserves 1xN
+        except Exception as e:
+            logger.error(f"Scaler transform failed for {symbol}: {e}")
+            return {}
+        
+        for horizon in safe_get(models, 'horizons', []):
             try:
-                # Get LightGBM predictions
-                prob = models['lgbm'].predict_proba(features, horizon)
-                direction = models['lgbm'].predict(features, horizon)
+                # Defensive check for model availability
+                lgbm_model = safe_get(models, 'lgbm')
+                if lgbm_model is None:
+                    logger.warning(f"No LightGBM model for {symbol} {horizon}")
+                    predictions[horizon] = None
+                    continue
                 
-                prob_up = float(prob[0]) if len(prob) > 0 else 0.5
-                dir_pred = int(direction[0]) if len(direction) > 0 else 0
-                confidence = abs(prob_up - 0.5) * 2
+                # Get LightGBM predictions with error handling
+                try:
+                    prob = lgbm_model.predict_proba(X_scaled, horizon)
+                    direction = lgbm_model.predict(X_scaled, horizon)
+                except Exception as e:
+                    logger.error(f"LightGBM prediction failed for {symbol} {horizon}: {e}")
+                    predictions[horizon] = None
+                    continue
                 
-                # Estimate price change based on probability
-                # This is a simple heuristic - could be improved with regression models
-                expected_return = (prob_up - 0.5) * 0.05  # Scale factor for daily moves
-                predicted_price = current_price * (1 + expected_return)
+                # --- PROBABILITY (with calibrator) ---
+                # Robust probability extraction - LightGBM convention is [p_down, p_up]
+                if hasattr(prob, "ndim") and prob.ndim == 2 and prob.shape[1] >= 2:
+                    p_up_raw = float(prob[0, 1])  # [p_down, p_up] - column 1 = p_up
+                elif hasattr(prob, "__len__") and len(prob) >= 2:
+                    p_up_raw = float(prob[1])  # last element = p_up
+                else:
+                    # single score → convert to probability with logistic if needed
+                    p = float(prob if not hasattr(prob, "__len__") else prob[0])
+                    p_up_raw = 1.0 / (1.0 + np.exp(-p))  # logistic as last resort
+
+                # Apply isotonic calibration if available
+                calib = models.get('calibrator', {}).get(horizon)
+                if calib is not None:
+                    try:
+                        p_up = float(np.clip(calib.transform([p_up_raw])[0], 0.0, 1.0))
+                    except Exception:
+                        p_up = float(np.clip(p_up_raw, 0.0, 1.0))
+                else:
+                    p_up = float(np.clip(p_up_raw, 0.0, 1.0))
+
+                # Ensure we never have exactly 0 or 1 (for numerical stability)
+                p_up = max(1e-6, min(1 - 1e-6, p_up))
+                p_down = 1.0 - p_up
                 
-                # Generate uncertainty bands using trained conformal predictors
+                # Direction prediction
+                dir_pred = int(_safe_num(direction[0] if len(direction) > 0 else 0, 0))
+                
+                # --- EXPECTED RETURN FROM REGRESSION MODEL (LOG-RETURN SPACE) ---
+                # Use regression model for actual return prediction
+                regression_models = models.get('lgbm_regression', {})
+                regression_model = regression_models.get(horizon)
+                
+                # Get regression prediction in log-return space
+                mu_log = 0.0  # Default log-return
+                if regression_model:
+                    try:
+                        # Get regression prediction (log return) - use scaled inputs
+                        reg_prediction = regression_model.predict(X_scaled)
+                        mu_log = float(reg_prediction[0])  # First (and only) prediction
+                        logger.debug(f"Regression log-return prediction for {symbol} {horizon}: {mu_log:.6f}")
+                    except Exception as e:
+                        logger.warning(f"Regression prediction failed for {symbol} {horizon}: {e}")
+                        # Fallback to probability-based estimation
+                        hist_scale = 0.006  # ~0.6% default
+                        mu_log = np.log(1.0 + (p_up - 0.5) * 2.0 * hist_scale)  # Convert to log space
+                else:
+                    # Fallback: map confidence to an empirical daily scale in log space
+                    hist_scale = 0.006  # ~0.6% default
+                    mu_log = np.log(1.0 + (p_up - 0.5) * 2.0 * hist_scale)  # Convert to log space
+                
+                # Convert log-return to arithmetic return for display
+                expected_return = _arith_from_logret(mu_log)
+                predicted_price = _price_from_logret(current_price, mu_log)
+                
+                # --- CONFIDENCE ---
+                # Use the real ATR% passed from caller (computed from OHLC), not standardized features
+                atr_pct = atr_pct_14 if atr_pct_14 is not None else 0.025  # Default 2.5% ATR
+
+                # Confidence calculation will be done after band calculation to use arithmetic return values
+                
+                # Initialize default values
+                ret_p10, ret_p50, ret_p90 = 0.0, 0.0, 0.0
+                band_p10, band_p50, band_p90 = predicted_price, predicted_price, predicted_price
+                
+                # Generate uncertainty bands using regression + conformal residuals (LOG-RETURN SPACE)
                 conformal_predictor = models.get('conformal', {}).get(horizon)
-                if conformal_predictor:
-                    # Use real conformal prediction bands
-                    quantile_predictions = conformal_predictor.predict_quantiles(
-                        np.array([prob_up]), horizon
-                    )
-                    band_p10 = predicted_price * (1 + quantile_predictions[0.1][0]) if 0.1 in quantile_predictions else predicted_price * 0.98
-                    band_p50 = predicted_price * (1 + quantile_predictions[0.5][0]) if 0.5 in quantile_predictions else predicted_price
-                    band_p90 = predicted_price * (1 + quantile_predictions[0.9][0]) if 0.9 in quantile_predictions else predicted_price * 1.02
+                if conformal_predictor and regression_model:
+                    try:
+                        # Get conformal quantiles (residual-based in log-return space)
+                        if callable(conformal_predictor):
+                            resid_q10, resid_q50, resid_q90 = conformal_predictor()
+                            q10_log = mu_log + resid_q10
+                            q50_log = mu_log + resid_q50
+                            q90_log = mu_log + resid_q90
+                        else:
+                            # Handle different conformal JSON schemas explicitly
+                            if all(k in conformal_predictor for k in ("resid_p10", "resid_p50", "resid_p90")):
+                                # residual quantiles in LOG space
+                                q10_log = mu_log + float(conformal_predictor["resid_p10"])
+                                q50_log = mu_log + float(conformal_predictor["resid_p50"])
+                                q90_log = mu_log + float(conformal_predictor["resid_p90"])
+                            elif all(k in conformal_predictor for k in ("ret_log_p10", "ret_log_p50", "ret_log_p90")):
+                                # final quantiles provided in LOG space
+                                q10_log = float(conformal_predictor["ret_log_p10"])
+                                q50_log = float(conformal_predictor["ret_log_p50"])
+                                q90_log = float(conformal_predictor["ret_log_p90"])
+                            elif all(k in conformal_predictor for k in ("ret_p10", "ret_p50", "ret_p90")):
+                                # final quantiles provided in ARITHMETIC space
+                                q10_log = math.log1p(float(conformal_predictor["ret_p10"]))
+                                q50_log = math.log1p(float(conformal_predictor["ret_p50"]))
+                                q90_log = math.log1p(float(conformal_predictor["ret_p90"]))
+                            else:
+                                # unknown schema -> use the point estimate only
+                                q10_log = q50_log = q90_log = mu_log
+                        
+                        # Enforce ordering in log-space
+                        if q10_log > q50_log: q10_log, q50_log = q50_log, q10_log
+                        if q50_log > q90_log: q50_log, q90_log = q90_log, q50_log
+                        if q10_log > q50_log: q10_log, q50_log = q50_log, q10_log  # re-check
+                        
+                        # Convert log-return quantiles to arithmetic space
+                        ret_p10 = _arith_from_logret(q10_log)
+                        ret_p50 = _arith_from_logret(q50_log)
+                        ret_p90 = _arith_from_logret(q90_log)
+                        
+                        # Calculate price bands
+                        band_p10 = _price_from_logret(current_price, q10_log)
+                        band_p50 = _price_from_logret(current_price, q50_log)
+                        band_p90 = _price_from_logret(current_price, q90_log)
+                        
+                        logger.debug(f"Conformal bands for {symbol} {horizon}: q10_log={q10_log:.4f}, q50_log={q50_log:.4f}, q90_log={q90_log:.4f}")
+                    except Exception as e:
+                        logger.warning(f"Conformal band calculation failed for {symbol} {horizon}: {e}")
+                        # Fallback to volatility-based estimate
+                        volatility_estimate = 0.02  # 2% daily volatility estimate
+                        price_std = current_price * volatility_estimate
+                        ret_p10 = expected_return - 1.28 * volatility_estimate
+                        ret_p50 = expected_return
+                        ret_p90 = expected_return + 1.28 * volatility_estimate
+                        band_p10 = predicted_price - 1.28 * price_std
+                        band_p50 = predicted_price
+                        band_p90 = predicted_price + 1.28 * price_std
                 else:
                     # Fallback to volatility-based estimate
                     volatility_estimate = 0.02  # 2% daily volatility estimate
                     price_std = current_price * volatility_estimate
+                    ret_p10 = expected_return - 1.28 * volatility_estimate
+                    ret_p50 = expected_return
+                    ret_p90 = expected_return + 1.28 * volatility_estimate
                     band_p10 = predicted_price - 1.28 * price_std
                     band_p50 = predicted_price
                     band_p90 = predicted_price + 1.28 * price_std
                 
-                band_width_norm = (band_p90 - band_p10) / current_price
+                # Calculate confidence using arithmetic return values
+                try:
+                    # Use existing confidence calculation with clean inputs
+                    # Prefer local import if the module sits next to this file; fall back to src/
+                    try:
+                        from confidence_calculator_v2 import compute_confidence
+                    except Exception:  # pragma: no cover
+                        from src.confidence_calculator_v2 import compute_confidence
+                    conf, conf_meta = compute_confidence(
+                        p_hat=float(p_up),
+                        p10=float(ret_p10) if ret_p10 is not None else None,
+                        p90=float(ret_p90) if ret_p90 is not None else None,
+                        close=float(current_price),
+                        atr_pct_14=float(atr_pct) if atr_pct is not None else 0.025,
+                        symbol=symbol,
+                        horizon=horizon,
+                        pred_log=None
+                    )
+                except Exception as e:
+                    logger.warning(f"Confidence calculation failed for {symbol} {horizon}: {e}")
+                    # Fallback: distance from 0.5 scaled by historical reliability
+                    hist_prec = 0.55  # 0.5–0.65 typical
+                    conf = abs(p_up - 0.5) * 2.0 * (0.5 + (hist_prec - 0.5)*2.0)  # ~0–1
+                    conf_meta = {'fallback': True}
+
+                # Clamp confidence to valid range
+                confidence = max(0.0, min(1.0, float(conf)))
+                
+                # Validation guards for band ordering and value ranges
+                try:
+                    # Ensure band ordering: P10 ≤ P50 ≤ P90
+                    if band_p10 > band_p50:
+                        logger.warning(f"Band ordering issue for {symbol} {horizon}: P10 > P50, swapping")
+                        band_p10, band_p50 = band_p50, band_p10
+                    if band_p50 > band_p90:
+                        logger.warning(f"Band ordering issue for {symbol} {horizon}: P50 > P90, swapping")
+                        band_p50, band_p90 = band_p90, band_p50
+                    if band_p10 > band_p90:
+                        logger.warning(f"Band ordering issue for {symbol} {horizon}: P10 > P90, swapping")
+                        band_p10, band_p90 = band_p90, band_p10
+                    
+                    # Clamp probabilities to valid range
+                    p_up = max(0.001, min(0.999, p_up))
+                    p_down = 1.0 - p_up
+                    
+                    # Clamp confidence to valid range
+                    confidence = max(0.0, min(1.0, confidence))
+                    
+                    # Clamp expected return to reasonable range
+                    expected_return = max(-0.5, min(0.5, expected_return))  # ±50% max
+                    
+                except Exception as e:
+                    logger.warning(f"Validation failed for {symbol} {horizon}: {e}")
+                
+                band_width_norm = _safe_num((band_p90 - band_p10) / current_price, 0.0)
                 
                 predictions[horizon] = {
-                    'probability_up': prob_up,
+                    'probability_up': p_up,
+                    'probability_down': p_down,
                     'direction_pred': dir_pred,
                     'confidence': confidence,
-                    'expected_return': expected_return,
+                    'expected_return': expected_return,  # arithmetic return
                     'predicted_price': predicted_price,
-                    'band_p10': band_p10,
+                    'ret_p10': ret_p10,  # arithmetic return quantiles
+                    'ret_p50': ret_p50,
+                    'ret_p90': ret_p90,
+                    'band_p10': band_p10,  # price bands
                     'band_p50': band_p50,
                     'band_p90': band_p90,
                     'band_width_norm': band_width_norm,
@@ -414,7 +774,19 @@ class RealTimePredictionService:
                 
             except Exception as e:
                 logger.error(f"Error generating prediction for {symbol} {horizon}: {e}")
-                predictions[horizon] = None
+                predictions[horizon] = {
+                    'probability_up': 0.5,
+                    'direction_pred': 0,
+                    'confidence': 0.0,
+                    'expected_return': 0.0,
+                    'predicted_price': current_price,
+                    'band_p10': current_price * 0.98,
+                    'band_p50': current_price,
+                    'band_p90': current_price * 1.02,
+                    'band_width_norm': 0.04,
+                    'horizon_days': int(horizon[1:]) if horizon.startswith('h') else 10,
+                    'error': str(e)
+                }
         
         # Calculate regime from recent data - get fresh data
         df_recent = load_cached_data(symbol, self.config['data']['interval'])
@@ -445,7 +817,13 @@ class RealTimePredictionService:
             }
         
         predictions['regime'] = regime
-        predictions['band_width_norm_h10'] = predictions.get('h10', {}).get('band_width_norm', 0.05)
+        
+        # Safe access to h10 predictions
+        h10_pred = predictions.get('h10')
+        if h10_pred is not None:
+            predictions['band_width_norm_h10'] = h10_pred.get('band_width_norm', 0.05)
+        else:
+            predictions['band_width_norm_h10'] = 0.05
         
         return predictions
     

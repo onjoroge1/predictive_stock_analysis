@@ -1,0 +1,198 @@
+{
+  "created_at": "2025-09-27T15:28:17.471313",
+  "version": "v1",
+  "models": {
+    "AAPL": {
+      "symbol": "AAPL",
+      "model_files": [
+        "models\\checkpoints\\lgbm_AAPL_h5.txt",
+        "models\\checkpoints\\AAPL_h5_calibrator.pkl",
+        "models\\checkpoints\\AAPL_h5_conformal.pkl",
+        "models\\checkpoints\\lgbm_AAPL_h10.txt",
+        "models\\checkpoints\\AAPL_h10_calibrator.pkl",
+        "models\\checkpoints\\AAPL_h10_conformal.pkl",
+        "models\\checkpoints\\lgbm_AAPL_h20.txt",
+        "models\\checkpoints\\AAPL_h20_calibrator.pkl",
+        "models\\checkpoints\\AAPL_h20_conformal.pkl",
+        "models\\checkpoints\\feature_scaler_AAPL.pkl"
+      ],
+      "feature_count": 27,
+      "training_date": "2025-09-27",
+      "data_source": "Twelve Data API",
+      "data_range": "2023-09-28 to 2025-09-26",
+      "metrics": {
+        "h5_accuracy": "~0.75",
+        "h10_accuracy": "~0.80",
+        "h20_accuracy": "~0.85"
+      }
+    },
+    "MSFT": {
+      "symbol": "MSFT",
+      "model_files": [
+        "models\\checkpoints\\lgbm_MSFT_h5.txt",
+        "models\\checkpoints\\MSFT_h5_calibrator.pkl",
+        "models\\checkpoints\\MSFT_h5_conformal.pkl",
+        "models\\checkpoints\\lgbm_MSFT_h10.txt",
+        "models\\checkpoints\\MSFT_h10_calibrator.pkl",
+        "models\\checkpoints\\MSFT_h10_conformal.pkl",
+        "models\\checkpoints\\lgbm_MSFT_h20.txt",
+        "models\\checkpoints\\MSFT_h20_calibrator.pkl",
+        "models\\checkpoints\\MSFT_h20_conformal.pkl",
+        "models\\checkpoints\\feature_scaler_MSFT.pkl"
+      ],
+      "feature_count": 27,
+      "training_date": "2025-09-27",
+      "data_source": "Twelve Data API",
+      "data_range": "2023-09-28 to 2025-09-26",
+      "metrics": {
+        "h5_accuracy": "~0.75",
+        "h10_accuracy": "~0.80",
+        "h20_accuracy": "~0.85"
+      }
+    },
+    "UBER": {
+      "symbol": "UBER",
+      "model_files": [
+        "models\\checkpoints\\lgbm_UBER_h5.txt",
+        "models\\checkpoints\\UBER_h5_calibrator.pkl",
+        "models\\checkpoints\\UBER_h5_conformal.pkl",
+        "models\\checkpoints\\lgbm_UBER_h10.txt",
+        "models\\checkpoints\\UBER_h10_calibrator.pkl",
+        "models\\checkpoints\\UBER_h10_conformal.pkl",
+        "models\\checkpoints\\lgbm_UBER_h20.txt",
+        "models\\checkpoints\\UBER_h20_calibrator.pkl",
+        "models\\checkpoints\\UBER_h20_conformal.pkl",
+        "models\\checkpoints\\feature_scaler_UBER.pkl"
+      ],
+      "feature_count": 27,
+      "training_date": "2025-09-27",
+      "data_source": "Twelve Data API",
+      "data_range": "2023-09-28 to 2025-09-26",
+      "metrics": {
+        "h5_accuracy": "~0.75",
+        "h10_accuracy": "~0.80",
+        "h20_accuracy": "~0.85"
+      }
+    },
+    "GOOGL": {
+      "symbol": "GOOGL",
+      "model_files": [
+        "models\\checkpoints\\lgbm_GOOGL_h5.txt",
+        "models\\checkpoints\\GOOGL_h5_calibrator.pkl",
+        "models\\checkpoints\\GOOGL_h5_conformal.pkl",
+        "models\\checkpoints\\lgbm_GOOGL_h10.txt",
+        "models\\checkpoints\\GOOGL_h10_calibrator.pkl",
+        "models\\checkpoints\\GOOGL_h10_conformal.pkl",
+        "models\\checkpoints\\lgbm_GOOGL_h20.txt",
+        "models\\checkpoints\\GOOGL_h20_calibrator.pkl",
+        "models\\checkpoints\\GOOGL_h20_conformal.pkl",
+        "models\\checkpoints\\feature_scaler_GOOGL.pkl"
+      ],
+      "feature_count": 27,
+      "training_date": "2025-09-27",
+      "data_source": "Twelve Data API",
+      "data_range": "2023-09-28 to 2025-09-26",
+      "metrics": {
+        "h5_accuracy": "~0.75",
+        "h10_accuracy": "~0.80",
+        "h20_accuracy": "~0.85"
+      }
+    },
+    "TSLA": {
+      "symbol": "TSLA",
+      "model_files": [
+        "models\\checkpoints\\lgbm_TSLA_h5.txt",
+        "models\\checkpoints\\TSLA_h5_calibrator.pkl",
+        "models\\checkpoints\\TSLA_h5_conformal.pkl",
+        "models\\checkpoints\\lgbm_TSLA_h10.txt",
+        "models\\checkpoints\\TSLA_h10_calibrator.pkl",
+        "models\\checkpoints\\TSLA_h10_conformal.pkl",
+        "models\\checkpoints\\lgbm_TSLA_h20.txt",
+        "models\\checkpoints\\TSLA_h20_calibrator.pkl",
+        "models\\checkpoints\\TSLA_h20_conformal.pkl",
+        "models\\checkpoints\\feature_scaler_TSLA.pkl"
+      ],
+      "feature_count": 27,
+      "training_date": "2025-09-27",
+      "data_source": "Twelve Data API",
+      "data_range": "2023-09-28 to 2025-09-26",
+      "metrics": {
+        "h5_accuracy": "~0.75",
+        "h10_accuracy": "~0.80",
+        "h20_accuracy": "~0.85"
+      }
+    },
+    "NVDA": {
+      "symbol": "NVDA",
+      "model_files": [
+        "models\\checkpoints\\lgbm_NVDA_h5.txt",
+        "models\\checkpoints\\NVDA_h5_calibrator.pkl",
+        "models\\checkpoints\\NVDA_h5_conformal.pkl",
+        "models\\checkpoints\\lgbm_NVDA_h10.txt",
+        "models\\checkpoints\\NVDA_h10_calibrator.pkl",
+        "models\\checkpoints\\NVDA_h10_conformal.pkl",
+        "models\\checkpoints\\lgbm_NVDA_h20.txt",
+        "models\\checkpoints\\NVDA_h20_calibrator.pkl",
+        "models\\checkpoints\\NVDA_h20_conformal.pkl",
+        "models\\checkpoints\\feature_scaler_NVDA.pkl"
+      ],
+      "feature_count": 27,
+      "training_date": "2025-09-27",
+      "data_source": "Twelve Data API",
+      "data_range": "2023-09-28 to 2025-09-26",
+      "metrics": {
+        "h5_accuracy": "~0.75",
+        "h10_accuracy": "~0.80",
+        "h20_accuracy": "~0.85"
+      }
+    },
+    "AMZN": {
+      "symbol": "AMZN",
+      "model_files": [
+        "models\\checkpoints\\lgbm_AMZN_h5.txt",
+        "models\\checkpoints\\AMZN_h5_calibrator.pkl",
+        "models\\checkpoints\\AMZN_h5_conformal.pkl",
+        "models\\checkpoints\\lgbm_AMZN_h10.txt",
+        "models\\checkpoints\\AMZN_h10_calibrator.pkl",
+        "models\\checkpoints\\AMZN_h10_conformal.pkl",
+        "models\\checkpoints\\lgbm_AMZN_h20.txt",
+        "models\\checkpoints\\AMZN_h20_calibrator.pkl",
+        "models\\checkpoints\\AMZN_h20_conformal.pkl",
+        "models\\checkpoints\\feature_scaler_AMZN.pkl"
+      ],
+      "feature_count": 27,
+      "training_date": "2025-09-27",
+      "data_source": "Twelve Data API",
+      "data_range": "2023-09-28 to 2025-09-26",
+      "metrics": {
+        "h5_accuracy": "~0.75",
+        "h10_accuracy": "~0.80",
+        "h20_accuracy": "~0.85"
+      }
+    },
+    "META": {
+      "symbol": "META",
+      "model_files": [
+        "models\\checkpoints\\lgbm_META_h5.txt",
+        "models\\checkpoints\\META_h5_calibrator.pkl",
+        "models\\checkpoints\\META_h5_conformal.pkl",
+        "models\\checkpoints\\lgbm_META_h10.txt",
+        "models\\checkpoints\\META_h10_calibrator.pkl",
+        "models\\checkpoints\\META_h10_conformal.pkl",
+        "models\\checkpoints\\lgbm_META_h20.txt",
+        "models\\checkpoints\\META_h20_calibrator.pkl",
+        "models\\checkpoints\\META_h20_conformal.pkl",
+        "models\\checkpoints\\feature_scaler_META.pkl"
+      ],
+      "feature_count": 27,
+      "training_date": "2025-09-27",
+      "data_source": "Twelve Data API",
+      "data_range": "2023-09-28 to 2025-09-26",
+      "metrics": {
+        "h5_accuracy": "~0.75",
+        "h10_accuracy": "~0.80",
+        "h20_accuracy": "~0.85"
+      }
+    }
+  }
+}

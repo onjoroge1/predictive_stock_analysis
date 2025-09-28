@@ -11,13 +11,11 @@
   "uncertainty": "MED",
   "risk_reward": null,
   "rationales": [
-    "Model indicates slight negative expectation (y_ens_ret_h10: -0.0008)",
-    "Probability of upside over 10 days is below neutral (p_up_h10: 0.453)",
-    "Model health below threshold (mae_model_h10: 0.0250 >= mae_flat_h10: 0.03)",
-    "Recent news sentiment is mixed, with no strong directional cues"
+    "Model indicates slight negative return expectation (y_ens_ret_h10: -0.0008) and probability of upward movement below 50%.",
+    "Moderate uncertainty due to bands_norm_h10 at 1.00.",
+    "Health checks: mae_model_h10 equals min(mae_flat_h10, mae_slope_h10), suggesting model performance is average, not favoring a strong direction.",
+    "Recent news sentiment is mildly positive but not enough to counteract model's lack of a strong directional bias."
   ],
-  "risk_flags": [
-    "Model coverage below optimal (coverage_h10: 0.80 < threshold 0.85)"
-  ],
+  "risk_flags": [],
   "supporting_news_ids": []
 }

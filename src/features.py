@@ -10,6 +10,7 @@ import os
 logger = logging.getLogger(__name__)
 
 # STANDARDIZED FEATURES - Single source of truth for training/serving alignment
+FEATURE_SET_ID = "v3.0-std28"   # ← bump when FEATURES change
 FEATURES = [
     "ret_1","ret_3","ret_5","ret_10","ret_20",
     "lr_slope_20","lr_r2_20","lr_slope_50","lr_r2_50",
@@ -18,20 +19,55 @@ FEATURES = [
     "vwap_dev","atr_pct_14","realized_vol_20",
     "beta_spy_60","beta_sector_60",
     "dow_0","dow_1","dow_2","dow_3","dow_4",
-    "earnings_pre3","earnings_post3"
+    "earnings_pre3","earnings_post3",
+    'market_cap_log'
 ]
 
-def save_feature_manifest(path: str, features: List[str]):
+def save_feature_manifest(path: str, features: List[str] = None):
     """Save feature manifest for training/serving alignment."""
+    import json
+    import hashlib
+    
+    if features is None:
+        features = FEATURES
+    
+    features_hash = hashlib.sha256(json.dumps(features, sort_keys=True).encode()).hexdigest()[:12]
+    
     manifest = {
-        "schema": "features.v1",
+        "schema": "features.v2",
+        "feature_set_id": FEATURE_SET_ID,
         "features": features,
+        "features_hash": features_hash,
         "feature_count": len(features)
     }
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, 'wb') as f:
-        pickle.dump(manifest, f)
-    logger.info(f"Saved feature manifest: {len(features)} features to {path}")
+    with open(path, 'w') as f:
+        json.dump(manifest, f, indent=2)
+    logger.info(f"Saved feature manifest: {len(features)} features (hash: {features_hash}) to {path}")
+
+def check_feature_alignment(actual_features: List[str], expected_features: List[str]) -> Tuple[bool, str]:
+    """
+    Check if actual features match expected features.
+    
+    Returns:
+        (is_aligned, diff_description)
+    """
+    if actual_features == expected_features:
+        return True, "aligned"
+    
+    actual_set = set(actual_features)
+    expected_set = set(expected_features)
+    
+    missing = expected_set - actual_set
+    extra = actual_set - expected_set
+    
+    diff_parts = []
+    if missing:
+        diff_parts.append(f"missing: {sorted(missing)}")
+    if extra:
+        diff_parts.append(f"extra: {sorted(extra)}")
+    
+    return False, "; ".join(diff_parts)
 
 def load_feature_manifest(path: str) -> dict:
     """Load feature manifest."""
@@ -176,9 +212,24 @@ def build_features(df: pd.DataFrame,
         X["earnings_pre3"]  = 0
         X["earnings_post3"] = 0
 
+    # Add market_cap_log feature (simplified calculation)
+    # In a real system, you'd get actual market cap data
+    # For now, use a proxy based on price and volume
+    X["market_cap_log"] = np.log(df['close'] * df['volume'] + 1)
+
     # Final ordering + strict column check
     X = X[FEATURES]
-    return X
+    
+    # NaN handling: fill NaN values and keep most recent data
+    # Fill NaN values with forward fill, then backward fill, then 0
+    X_clean = X.copy()
+    X_clean = X_clean.ffill().bfill().fillna(0)
+    
+    # Keep only the most recent data (last 200 rows or all if less)
+    if len(X_clean) > 200:
+        X_clean = X_clean.tail(200)
+    
+    return X_clean
 
 class FeatureEngine:
     """Feature engineering class for technical indicators and market features."""

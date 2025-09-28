@@ -34,7 +34,8 @@ class PredictionServer:
         self.config = load_config(config_path)
         
         # Environment variables
-        self.api_key = os.getenv('TWELVE_DATA_API_KEY', 'demo')
+        from env_config import get_api_key
+        self.api_key = get_api_key('TWELVE_DATA_API_KEY')
         self.symbols = os.getenv('SYMBOLS', 'AAPL,MSFT,SPY,GOOGL,TSLA,UBER,SOFI,AMZN').split(',')
         
         # Initialize models

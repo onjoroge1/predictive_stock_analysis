@@ -1,0 +1,71 @@
+{
+  "schema": "decision_bundle.v1",
+  "asof": "2025-09-25",
+  "symbol": "TSLA",
+  "interval": "1day",
+  "price_close": 440.39999,
+  "horizons": {
+    "5": {
+      "pred_ret": 0.0,
+      "p10_ret": null,
+      "p50_ret": 0.0,
+      "p90_ret": null,
+      "p_up": null,
+      "bandw_norm": 0.6702213716030995
+    },
+    "10": {
+      "pred_ret": 0.009092280519851644,
+      "p10_ret": 0.0,
+      "p50_ret": 0.009092280519851644,
+      "p90_ret": 0.0,
+      "p_up": 0.7612029838442412,
+      "bandw_norm": 0.6702213716030995
+    },
+    "20": {
+      "pred_ret": 0.0,
+      "p10_ret": null,
+      "p50_ret": 0.0,
+      "p90_ret": null,
+      "p_up": null,
+      "bandw_norm": 0.6702213716030995
+    }
+  },
+  "health": {
+    "5": {
+      "mae_model": null,
+      "mae_flat": null,
+      "mae_slope": null,
+      "coverage": null,
+      "brier": null
+    },
+    "10": {
+      "mae_model": 0.025,
+      "mae_flat": 0.03,
+      "mae_slope": 0.032,
+      "coverage": 0.8,
+      "brier": null
+    },
+    "20": {
+      "mae_model": null,
+      "mae_flat": null,
+      "mae_slope": null,
+      "coverage": null,
+      "brier": null
+    }
+  },
+  "regime": {
+    "vol": "med",
+    "trend": "chop",
+    "r2": 0.8982140762285996,
+    "atr_pct_14": 0.035
+  },
+  "llm": null,
+  "decision": {
+    "decision": "LONG",
+    "size": 0.41,
+    "stop_pct": 0.0332,
+    "tp_pct": 0.0587,
+    "final_score": 0.316,
+    "reason": "OpenAI: BUY@1%, model-driven ms=0.52, score=0.32"
+  }
+}

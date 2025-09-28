@@ -1,0 +1,111 @@
+# StockPredictor .gitignore
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual environments
+venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+.venv/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Logs
+*.log
+logs/
+app.log
+
+# Data files (keep structure but not actual data)
+data/raw/*.parquet
+data/proc/*.parquet
+data/raw/*.csv
+data/proc/*.csv
+
+# Model files (too large for git)
+models/checkpoints/*.pkl
+models/checkpoints/*.txt
+models/checkpoints/*.json
+models/scalers/*.pkl
+models/calibrators/*.pkl
+
+# Artifacts (generated files)
+artifacts/*.json
+artifacts/*.jsonl
+artifacts/*.csv
+artifacts/decisions/*.json
+artifacts/news_logs/*.json
+
+# News data
+news/raw/*.json
+news/parsed/*/
+
+# Temporary files
+*.tmp
+*.temp
+temp/
+tmp/
+
+# API keys and secrets
+.env
+.env.local
+.env.production
+secrets.yaml
+api_keys.yaml
+
+# Jupyter notebooks checkpoints
+.ipynb_checkpoints/
+
+# pytest
+.pytest_cache/
+.coverage
+htmlcov/
+
+# mypy
+.mypy_cache/
+.dmypy.json
+dmypy.json
+
+# Backup files
+*.bak
+*.backup
+*_backup.*
+
+# Windows
+desktop.ini

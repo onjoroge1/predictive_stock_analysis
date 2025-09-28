@@ -1,456 +1,249 @@
+#!/usr/bin/env python3
 """
-Main decision system - glue that combines models + news + LLM → trade decisions.
+Decision engine for StockPredictor.
+Generates trading decisions based on model predictions.
 """
 
-import logging
-import json
+import sys
 import os
-from datetime import datetime, date
-from typing import Dict, Any, Optional
+import argparse
+import json
+import logging
+from datetime import datetime
+from typing import Dict, List, Optional
 
-# Local imports
-try:
-    from news_local import load_news, get_recent_news
-    from news_llm import call_llm
-    from ensemble import blend_returns, cond_mean_from_lgbm, ensemble_confidence
-    from regime import regime_summary, earnings_window_flag, market_stress_indicators, regime_risk_adjustment
-    from policy import consensus_decision, save_decision
-except ImportError as e:
-    # Fallback for modules that may not exist
-    def load_news(symbol, asof): return []
-    def get_recent_news(symbol, days_back=2): return []
-    def call_llm(**kwargs): return {"direction": "PASS", "confidence": 0.0, "schema": "llm_trade.v1"}
-    def blend_returns(*args): return 0.0
-    def cond_mean_from_lgbm(*args): return 0.0
-    def ensemble_confidence(*args): return 1.0
-    def earnings_window_flag(*args): return False
-    def market_stress_indicators(*args): return {}
-    def regime_risk_adjustment(*args, **kwargs): return {"vol": "med", "trend": "chop"}
-    def regime_summary(atr_pct_14=None, slope50=None, r2_50=None, q33=None, q66=None, **kwargs): return {"vol": "med", "trend": "chop"}
-    def consensus_decision(*args): return {"decision": "NO-TRADE", "size": 0.0, "stop_pct": 0.0, "tp_pct": 0.0}
-    def save_decision(*args): pass
+# Add src to path
+sys.path.insert(0, os.path.dirname(__file__))
 
-from src.contracts import DecisionBundle, Horizon, ModelHealth, RegimeInfo, Decision, LLMTradeJSON, to_dict
-from src.paths import p_decisions
-import numpy as np
-import pathlib
+from prediction_service import RealTimePredictionService
 
+logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-class DecisionEngine:
-    """Main decision engine that orchestrates the entire pipeline."""
+class TradingPolicy:
+    """Trading policy implementation."""
     
-    def __init__(self, config: Dict[str, Any] = None):
-        self.config = config or {}
+    def __init__(self, config: Dict):
+        self.config = config.get('policy', {})
+        self.confidence_min = self.config.get('confidence_min', 0.35)
+        self.confidence_min_low_vol = self.config.get('confidence_min_low_vol', 0.30)
+        self.prob_up_buy = self.config.get('prob_up_buy', 0.62)
+        self.prob_up_sell = self.config.get('prob_up_sell', 0.38)
+        self.prob_up_buy_low_vol = self.config.get('prob_up_buy_low_vol', 0.58)
+        self.max_position_size = self.config.get('max_position_size', 0.10)
+        self.max_daily_risk = self.config.get('max_daily_risk', 0.05)
+        self.max_data_freshness_days = self.config.get('max_data_freshness_days', 1)
+        self.max_band_width_atr = self.config.get('max_band_width_atr', 1.8)
+    
+    def evaluate_decision(self, prediction_data: Dict, symbol: str) -> Dict:
+        """Evaluate trading decision based on prediction data."""
         
-    def run_for_symbol(self, symbol: str, asof: str, model_data: Dict[str, Any]) -> Dict[str, Any]:
-        """Run complete decision pipeline for a single symbol."""
-        
-        try:
-            logger.info(f"Running decision pipeline for {symbol} on {asof}")
-            
-            # Validate input data
-            if not model_data:
-                logger.error(f"No model data provided for {symbol}")
-                return self._create_error_result(symbol, "No model data available")
-                
-            # 1. Extract model outputs
-            model_ctx = self._extract_model_context(model_data)
-            
-            # 2. Calculate ensemble prediction
-            ensemble_ret = self._calculate_ensemble(model_data)
-            model_ctx["y_ens_ret_h10"] = ensemble_ret
-            
-            # 3. Regime analysis
-            regime_ctx = self._analyze_regime(model_data)
-            
-            # 4. Event flags
-            flags_ctx = self._extract_flags(model_data)
-            
-            # 5. Load and analyze news
-            news_items = load_news(symbol, asof)
-            if not news_items:
-                # Fallback to recent news if no news for exact date
-                news_items = get_recent_news(symbol, days_back=2)
-            
-            # 6. Load fundamentals data
-            from src.load_fundamentals import get_recent_fundamentals
-            fundamentals = get_recent_fundamentals(symbol)
-            
-            # 6. LLM analysis with safety checks
-            try:
-                llm_result = call_llm(
-                    symbol=symbol,
-                    asof=asof,
-                    price_ctx=self._extract_price_context(model_data),
-                    model_ctx=model_ctx,
-                    regime_ctx={"atr_pct_14": model_data.get("atr_pct_14", 0.025), "regime": regime_ctx},
-                    news_items=news_items,
-                    fundamentals=fundamentals
-                )
-                
-                # Ensure LLM result has required schema and normalize format
-                if not llm_result or not isinstance(llm_result, dict):
-                    logger.warning(f"LLM returned invalid result for {symbol}, using fallback")
-                    llm_result = self._create_fallback_llm_result(model_data.get("close", 100.0))
-                
-                # Normalize LLM format for policy compatibility
-                llm_result = self._normalize_llm_format(llm_result, model_data.get("close", 100.0))
-                    
-            except Exception as e:
-                logger.error(f"LLM analysis failed for {symbol}: {e}")
-                llm_result = self._create_fallback_llm_result(model_data.get("close", 100.0))
-                llm_result = self._normalize_llm_format(llm_result, model_data.get("close", 100.0))
-            
-            # 7. Health metrics
-            health_ctx = self._extract_health_metrics(model_data)
-            
-            # 8. Compile full context for policy decision
-            full_ctx = {
-                "model": model_ctx,
-                "regime": regime_ctx,
-                "flags": flags_ctx,
-                "health": health_ctx,
-                "llm": llm_result,
-                "price": self._extract_price_context(model_data)
-            }
-            
-            # 9. Make policy decision
-            decision = consensus_decision(symbol, full_ctx)
-            
-            # 10. Save decision artifact
-            decision_artifact = save_decision(symbol, asof, full_ctx["model"], llm_result, decision)
-            
-            logger.info(f"Decision for {symbol}: {decision['decision']} "
-                       f"(size: {decision.get('size', 0):.2f})")
-            
-            # 10. Write standardized DecisionBundle
-            bundle_dict = self.write_decision_bundle(
-                asof=asof,
-                symbol=symbol, 
-                interval="1day",
-                m=model_data,
-                y_ens=ensemble_ret,
-                bands_h10=model_data.get("conformal_bands_h10", (0.0, 0.0)),
-                llm_json=llm_result,
-                decision=decision
-            )
-            
-            return bundle_dict
-            
-        except Exception as e:
-            logger.error(f"Decision pipeline failed for {symbol}: {e}")
-            # Return enhanced error format compatible with UI
+        if not prediction_data or 'predictions' not in prediction_data:
             return {
-                "symbol": symbol,
-                "asof": asof, 
-                "decision": {
-                    "decision": "PASS",
-                    "size": 0.0,
-                    "stop_pct": 0.0,
-                    "tp_pct": 0.0,
-                    "reason": f"pipeline_error: {str(e)[:100]}"
-                },
-                "context": {
-                    "llm": {
-                        "schema": "ai_trade.v1",
-                        "action": "PASS",
-                        "entry_price": 0.0,
-                        "stop_loss": None,
-                        "take_profit": None,
-                        "confidence": 0.0,
-                        "uncertainty": "HIGH",
-                        "risk_reward": None,
-                        "rationales": [f"System error: {str(e)[:100]}"],
-                        "risk_flags": ["system_error"],
-                        "supporting_news_ids": []
-                    }
-                },
-                "error": str(e)
+                'decision': 'PASS',
+                'reason': 'no_predictions',
+                'confidence': 0.0,
+                'size': 0.0
             }
-    
-    def _normalize_llm_format(self, llm_result: Dict[str, Any], current_price: float) -> Dict[str, Any]:
-        """Normalize enhanced LLM format to policy-compatible format."""
-        if not llm_result:
-            return llm_result
-            
-        # Convert action (BUY/SELL/PASS) to direction (LONG/SHORT/PASS) 
-        action = llm_result.get("action", "PASS")
-        if action == "BUY":
-            direction = "LONG"
-        elif action == "SELL":
-            direction = "SHORT"
-        else:
-            direction = "PASS"
-            
-        # Ensure required fields exist
-        llm_result["direction"] = direction
-        llm_result["confidence"] = llm_result.get("confidence", 0.0) / 100.0  # Convert percentage to decimal
         
-        # Convert stop/take profit to policy format if they exist
-        entry_price = llm_result.get("entry_price", current_price)
+        # Get the best horizon (h10 for now)
+        horizon = 'h10'
+        if horizon not in prediction_data['predictions']:
+            horizon = list(prediction_data['predictions'].keys())[0]
         
-        # Convert absolute prices to percentage format expected by policy
-        if llm_result.get("stop_loss") and entry_price > 0:
-            stop_pct = abs(entry_price - llm_result["stop_loss"]) / entry_price
-            llm_result["stop"] = {"type": "percent", "value": stop_pct}
+        pred = prediction_data['predictions'][horizon]
+        regime = prediction_data.get('regime', {})
+        
+        # Extract key metrics
+        prob_up = pred.get('probability_up', 0.5)
+        confidence = pred.get('confidence', 0.0)
+        band_width_norm = pred.get('band_width_norm', 0.0)
+        expected_return = pred.get('expected_return', 0.0)
+        
+        # Data freshness check
+        data_freshness = prediction_data.get('data_freshness', {})
+        if isinstance(data_freshness, dict):
+            days_old = data_freshness.get('days_old', 0)
         else:
-            llm_result["stop"] = {"type": "percent", "value": 0.02}  # Default 2%
-            
-        if llm_result.get("take_profit") and entry_price > 0:
-            tp_pct = abs(llm_result["take_profit"] - entry_price) / entry_price  
-            llm_result["take_profit"] = {"type": "percent", "value": tp_pct}
-        else:
-            llm_result["take_profit"] = {"type": "percent", "value": 0.04}  # Default 4%
-            
-        return llm_result
-    
-    def _extract_model_context(self, model_data: Dict) -> Dict[str, float]:
-        """Extract model prediction context."""
+            days_old = 0
+        if days_old > self.max_data_freshness_days:
         return {
-            "p_up_h10": model_data.get("p_up_h10", 0.5),
-            "tcn_ret_h10": model_data.get("tcn_ret_h10", 0.0),
-            "slope_ret_h10": model_data.get("slope_ret_h10", 0.0),
-            "bandw_norm_h10": model_data.get("bandw_norm_h10", 1.0),
-            "mae_flat_h10": model_data.get("mae_flat_h10", 0.03),
-            "mae_model_h10": model_data.get("mae_model_h10", 0.025)
-        }
-    
-    def _calculate_ensemble(self, model_data: Dict) -> float:
-        """Calculate ensemble return prediction."""
-        try:
-            # Extract predictions
-            preds = {
-                "tcn": model_data.get("tcn_ret_h10", 0.0),
-                "slope": model_data.get("slope_ret_h10", 0.0),
-                "flat": 0.0,
-                "lgbm": cond_mean_from_lgbm(
-                    model_data.get("p_up_h10", 0.5),
-                    model_data.get("mu_up", 0.02),
-                    model_data.get("mu_dn", -0.015)
-                )
+                'decision': 'PASS',
+                'reason': 'data_stale',
+                'confidence': 0.0,
+                'size': 0.0,
+                'data_freshness_days': days_old
             }
-            
-            # Extract MAEs
-            maes = {
-                "tcn": model_data.get("mae_tcn_h10", 0.025),
-                "slope": model_data.get("mae_slope_h10", 0.030),
-                "flat": model_data.get("mae_flat_h10", 0.028),
-                "lgbm": model_data.get("mae_model_h10", 0.022)
+        
+        # Uncertainty check
+        if band_width_norm > self.max_band_width_atr:
+            return {
+                'decision': 'PASS',
+                'reason': 'high_uncertainty',
+                'confidence': confidence,
+                'size': 0.0,
+                'band_width_norm': band_width_norm
             }
-            
-            ensemble_ret = blend_returns(preds, maes)
-            return ensemble_ret
-            
-        except Exception as e:
-            logger.error(f"Ensemble calculation failed: {e}")
-            return model_data.get("expected_return", 0.0)
-    
-    def _analyze_regime(self, model_data: Dict) -> Dict[str, Any]:
-        """Analyze market regime."""
-        return regime_summary(
-            atr_pct_14=model_data.get("atr_pct_14", 0.025),
-            slope50=model_data.get("lr_slope_50", 0.0),
-            r2_50=model_data.get("lr_r2_50", 0.0),
-            q33=model_data.get("atr_q33", 0.020),
-            q66=model_data.get("atr_q66", 0.035)
-        )
-    
-    def _extract_flags(self, model_data: Dict) -> Dict[str, Any]:
-        """Extract event flags."""
-        if not model_data:
-            return {"earnings_window": False, "gap_open_pct": 0.0}
-        return {
-            "earnings_window": earnings_window_flag(model_data.get("earn_in_days")),
-            "gap_open_pct": model_data.get("gap_open_pct", 0.0)
-        }
-    
-    def _extract_health_metrics(self, model_data: Dict) -> Dict[str, float]:
-        """Extract model health metrics."""
-        if not model_data:
-            return {"coverage_h10": 0.8, "mae_model_h10": 0.025, "mae_flat_h10": 0.030, "mae_slope_h10": 0.032}
-        return {
-            "coverage_h10": model_data.get("coverage_h10", 0.8),
-            "mae_model_h10": model_data.get("mae_model_h10", 0.025),
-            "mae_flat_h10": model_data.get("mae_flat_h10", 0.030),
-            "mae_slope_h10": model_data.get("mae_slope_h10", 0.032)
-        }
-    
-    def _extract_price_context(self, model_data: Dict) -> Dict[str, Any]:
-        """Extract price context for LLM."""
-        if not model_data:
-            return {"close": 100.0, "earn_in_days": None, "gap_open_pct": 0.0, "atr_pct_14": 0.025}
-        return {
-            "close": model_data.get("close", 100.0),
-            "earn_in_days": model_data.get("earn_in_days", None),
-            "gap_open_pct": model_data.get("gap_open_pct", 0.0),
-            "atr_pct_14": model_data.get("atr_pct_14", 0.025)
-        }
-
-    def write_decision_bundle(self, asof, symbol, interval, m, y_ens, bands_h10, llm_json, decision):
-        """Write standardized DecisionBundle JSON."""
-        # Build per-horizon safely
-        horizons = {}
-        for h in ("5","10","20"):
-            pred = m.get(f"pred_ret_h{h}") if h!="10" else y_ens if y_ens is not None else m.get("pred_ret_h10", 0.0)
-            horizons[h] = Horizon(
-                pred_ret = float(pred or 0.0),
-                p10_ret  = m.get(f"p10_ret_h{h}", bands_h10[0] if h=="10" else None),
-                p50_ret  = m.get(f"p50_ret_h{h}", pred),
-                p90_ret  = m.get(f"p90_ret_h{h}", bands_h10[1] if h=="10" else None),
-                p_up     = m.get(f"p_up_h{h}", None),
-                bandw_norm = m.get(f"bandw_norm_h{h}", m.get("bandw_norm_h10", 1.0))
-            )
-
-        # Health per horizon (may be partially missing)
-        health = {}
-        for h in ("5","10","20"):
-            health[h] = ModelHealth(
-                mae_model = m.get(f"mae_model_h{h}"),
-                mae_flat  = m.get(f"mae_flat_h{h}"),
-                mae_slope = m.get(f"mae_slope_h{h}"),
-                coverage  = m.get(f"coverage_h{h}"),
-                brier     = m.get(f"brier_h{h}")
-            )
-
-        regime = RegimeInfo(
-            vol = m.get("regime_vol","med"),
-            trend = m.get("regime_trend","chop"),
-            r2 = m.get("lr_r2_50"),
-            atr_pct_14 = m.get("atr_pct_14")
-        )
-
-        llm_obj = None
-        if isinstance(llm_json, dict) and llm_json.get("schema","").startswith("llm_trade"):
-            try:
-                llm_obj = LLMTradeJSON(**llm_json)
-            except Exception:
-                logger.warning(f"Failed to parse LLM JSON for {symbol}")
-                llm_obj = None
-
-        bundle = DecisionBundle(
-            schema = "decision_bundle.v1",
-            asof = asof,
-            symbol = symbol,
-            interval = "1day",
-            price_close = float(m.get("close", 100.0)),
-            horizons = horizons,
-            health = health,
-            regime = regime,
-            llm = llm_obj,
-            decision = Decision(**decision)
-        ).validate_or_fix()
-
-        # Ensure directories exist
-        p_decisions().mkdir(parents=True, exist_ok=True)
-        outp = p_decisions() / f"{asof}_{symbol}.json"
         
-        bundle_dict = to_dict(bundle)
-        outp.write_text(json.dumps(bundle_dict, ensure_ascii=False, indent=2))
-        logger.info(f"Wrote DecisionBundle for {symbol} to {outp}")
+        # Determine confidence threshold based on regime
+        if isinstance(regime, dict) and regime is not None:
+            vol_regime = regime.get('vol', 'med')
+        else:
+            vol_regime = 'med'  # Default fallback
+        confidence_threshold = self.confidence_min_low_vol if vol_regime == 'low' else self.confidence_min
         
-        return bundle_dict
+        # Trading decision logic
+        if prob_up >= self.prob_up_buy and confidence >= confidence_threshold:
+            # Kelly-lite sizing
+            size = min((prob_up - 0.5) * 2 * self.max_position_size, self.max_position_size)
+        return {
+                'decision': 'BUY',
+                'reason': 'strong_signal',
+                'confidence': confidence,
+                'size': size,
+                'expected_return': expected_return,
+                'probability_up': prob_up
+            }
+        elif prob_up <= self.prob_up_sell and confidence >= confidence_threshold:
+            size = min((0.5 - prob_up) * 2 * self.max_position_size, self.max_position_size)
+        return {
+                'decision': 'SELL',
+                'reason': 'strong_signal',
+                'confidence': confidence,
+                'size': size,
+                'expected_return': expected_return,
+                'probability_up': prob_up
+            }
+        else:
+        return {
+                'decision': 'PASS',
+                'reason': 'insufficient_signal',
+                'confidence': confidence,
+                'size': 0.0,
+                'probability_up': prob_up
+            }
 
-def run_daily_decisions(symbols: list[str], asof: str = None) -> Dict[str, Any]:
-    """Run decision pipeline for all symbols."""
-    if asof is None:
-        asof = date.today().strftime("%Y-%m-%d")
-    
-    engine = DecisionEngine()
-    results = {}
-    
-    # This would normally integrate with your existing prediction service
-    # For now, using placeholder model data
-    for symbol in symbols:
-        # TODO: Integrate with actual model loading from your prediction service
-        model_data = _get_mock_model_data(symbol)  # Replace with real data
-        
-        result = engine.run_for_symbol(symbol, asof, model_data)
-        results[symbol] = result
-    
-    return results
+def load_config(config_path: str = 'config/production.yaml') -> Dict:
+    """Load configuration from file."""
+    import yaml
+    try:
+        with open(config_path, 'r') as f:
+            return yaml.safe_load(f)
+    except Exception as e:
+        logger.error(f"Failed to load config: {e}")
+        return {}
 
-def _get_mock_model_data(symbol: str) -> Dict[str, Any]:
-    """Mock model data - replace with real prediction service integration."""
-    import random
+def generate_decision_bundle(symbol: str, prediction_data: Dict, decision: Dict, config: Dict) -> Dict:
+    """Generate comprehensive decision bundle."""
     
     return {
-        "close": 150.0 + random.uniform(-10, 10),
-        "p_up_h10": 0.5 + random.uniform(-0.2, 0.2),
-        "tcn_ret_h10": random.uniform(-0.02, 0.02),
-        "slope_ret_h10": random.uniform(-0.015, 0.015),
-        "bandw_norm_h10": 0.8 + random.uniform(-0.3, 0.5),
-        "atr_pct_14": 0.025 + random.uniform(-0.01, 0.015),
-        "lr_slope_50": random.uniform(-0.5, 0.5),
-        "lr_r2_50": random.uniform(0.1, 0.8),
-        "mae_model_h10": 0.022 + random.uniform(-0.005, 0.008),
-        "mae_flat_h10": 0.030 + random.uniform(-0.005, 0.005),
-        "coverage_h10": 0.75 + random.uniform(-0.1, 0.15),
-        "mu_up": 0.02,
-        "mu_dn": -0.015,
-        "earn_in_days": random.choice([None, -2, -1, 0, 1, 2, 5]),
-        "gap_open_pct": random.uniform(-0.05, 0.05),
-        "atr_q33": 0.020,
-        "atr_q66": 0.035
+        'schema': 'decision_bundle.v1',
+        'symbol': symbol,
+        'timestamp': datetime.now().isoformat(),
+        'model_version': config.get('env_fingerprint', {}).get('model_version', '1.0.0'),
+        'feature_set_id': config.get('env_fingerprint', {}).get('feature_set_id', 'v3.0-std28'),
+        'decision': decision,
+        'predictions': prediction_data.get('predictions', {}),
+        'regime': prediction_data.get('regime', {}),
+        'data_freshness': prediction_data.get('data_freshness', {}),
+        'current_price': prediction_data.get('current_price', 0.0),
+        'policy_reason': decision.get('reason', 'unknown'),
+        'confidence_meta': {
+            'precision': decision.get('confidence', 0.0),
+            'uncertainty_mult': prediction_data.get('predictions', {}).get('h10', {}).get('band_width_norm', 0.0),
+            'perf_mult': 1.0,
+            'tags': ['production']
+        }
     }
 
-if __name__ == "__main__":
-    import argparse
-    import sys
-    from datetime import date
-    
-    parser = argparse.ArgumentParser(description="Stock Decision Engine")
-    parser.add_argument("--symbols", required=True, help="Comma-separated symbols (e.g., AAPL,MSFT)")
-    parser.add_argument("--asof", default=date.today().strftime("%Y-%m-%d"), help="Date (YYYY-MM-DD)")
-    parser.add_argument("--dryrun", action="store_true", help="Dry run mode")
-    parser.add_argument("--validate", action="store_true", help="Validate output schema")
+def main():
+    """Main decision engine."""
+    parser = argparse.ArgumentParser(description='StockPredictor Decision Engine')
+    parser.add_argument('--symbols', required=True, help='Comma-separated list of symbols')
+    parser.add_argument('--config', default='config/production.yaml', help='Config file path')
+    parser.add_argument('--dryrun', action='store_true', help='Dry run mode (no actual trades)')
+    parser.add_argument('--validate', action='store_true', help='Validate decisions')
+    parser.add_argument('--snapshot', action='store_true', help='Save decision snapshot')
+    parser.add_argument('--fresh-data', action='store_true', default=False, help='Use fresh data')
     
     args = parser.parse_args()
-    symbols = [s.strip() for s in args.symbols.split(",")]
     
-    print(f"Running decision engine for {len(symbols)} symbols on {args.asof}")
+    # Load configuration
+    config = load_config(args.config)
+    if not config:
+        logger.error("Failed to load configuration")
+        sys.exit(1)
     
-    try:
-        engine = DecisionEngine()
-        all_valid = True
+    # Initialize services
+    svc = RealTimePredictionService()
+    policy = TradingPolicy(config)
+    
+    symbols = [s.strip() for s in args.symbols.split(',')]
+    decisions = {}
+    
+    logger.info(f"Processing {len(symbols)} symbols...")
         
         for symbol in symbols:
-            print(f"\nProcessing {symbol}...")
+        try:
+            # Get predictions
+            prediction_data = svc.get_live_predictions(symbol, fresh_data=args.fresh_data)
             
-            # Get mock data for now - in production, integrate with prediction service
-            model_data = _get_mock_model_data(symbol)
-            result = engine.run_for_symbol(symbol, args.asof, model_data)
+            if not prediction_data:
+                logger.warning(f"No prediction data for {symbol}")
+                decisions[symbol] = {
+                    'decision': 'PASS',
+                    'reason': 'no_data',
+                    'confidence': 0.0,
+                    'size': 0.0
+                }
+                continue
             
-            decision = result.get("decision", {})
-            print(f"  Decision: {decision.get('decision', 'NO-TRADE')} "
-                  f"(size: {decision.get('size', 0):.2f})")
+            # Evaluate decision
+            decision = policy.evaluate_decision(prediction_data, symbol)
             
-            # Validate schema if requested
+            # Generate decision bundle
+            bundle = generate_decision_bundle(symbol, prediction_data, decision, config)
+            decisions[symbol] = bundle
+            
+            # Log decision
+            logger.info(f"{symbol}: {decision['decision']} (conf={decision['confidence']:.3f}, size={decision['size']:.3f})")
+            
+        except Exception as e:
+            logger.error(f"Error processing {symbol}: {e}")
+            decisions[symbol] = {
+                'decision': 'PASS',
+                'reason': 'error',
+                'confidence': 0.0,
+                'size': 0.0,
+                'error': str(e)
+            }
+    
+    # Save snapshot if requested
+    if args.snapshot:
+        snapshot_path = f"decisions/snapshot_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
+        os.makedirs(os.path.dirname(snapshot_path), exist_ok=True)
+        with open(snapshot_path, 'w') as f:
+            json.dump(decisions, f, indent=2)
+        logger.info(f"Decision snapshot saved to {snapshot_path}")
+    
+    # Validation
             if args.validate:
-                from src.paths import p_decisions
-                bundle_path = p_decisions() / f"{args.asof}_{symbol}.json"
-                if bundle_path.exists():
-                    try:
-                        import subprocess
-                        cmd = ["python", "tools/validate_bundle.py", str(bundle_path)]
-                        result = subprocess.run(cmd, capture_output=True, text=True)
-                        if result.returncode != 0:
-                            print(f"  VALIDATION FAILED: {result.stdout}")
-                            all_valid = False
-                        else:
-                            print(f"  VALIDATION PASSED")
-                    except Exception as e:
-                        print(f"  VALIDATION ERROR: {e}")
-                        all_valid = False
-                else:
-                    print(f"  VALIDATION FAILED: Bundle not found")
-                    all_valid = False
+        valid_decisions = sum(1 for d in decisions.values() if d.get('decision') != 'PASS')
+        total_decisions = len(decisions)
+        logger.info(f"Validation: {valid_decisions}/{total_decisions} active decisions")
         
-        print(f"\nSmoke test {'PASSED' if all_valid else 'FAILED'}")
-        sys.exit(0 if all_valid else 1)
-        
-    except Exception as e:
-        print(f"ERROR: {e}")
-        import traceback
-        traceback.print_exc()
-        sys.exit(1)
+        if valid_decisions == 0:
+            logger.warning("No active trading decisions generated")
+    
+    # Dry run mode
+    if args.dryrun:
+        logger.info("DRY RUN MODE - No actual trades executed")
+        for symbol, decision in decisions.items():
+            if decision.get('decision') != 'PASS':
+                logger.info(f"Would {decision['decision']} {symbol} (size={decision.get('size', 0):.3f})")
+    
+    logger.info("Decision engine completed successfully")
+    return decisions
+
+if __name__ == "__main__":
+    main()

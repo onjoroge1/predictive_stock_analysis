@@ -11,11 +11,13 @@
   "uncertainty": "MED",
   "risk_reward": null,
   "rationales": [
-    "Model health is not optimal: mae_model_h10 (0.0250) is not significantly better than mae_flat_h10 (0.0300) and mae_slope_h10 (0.0300).",
-    "Coverage is at 0.80, which is above the minimum threshold but does not indicate high confidence.",
-    "The trend is choppy, combined with high volatility, increasing uncertainty.",
-    "Risk-reward constraints make suitable trade setups challenging."
+    "y_ens_ret_h10 is slightly positive but not strong enough for a clear directional bias.",
+    "p_up_h10 is slightly above neutral, indicating uncertainty.",
+    "Model performance (mae_model_h10) matches baseline models, suggesting limited edge.",
+    "No significant news or fundamental catalysts affecting the stock."
   ],
-  "risk_flags": [],
+  "risk_flags": [
+    "High volatility and choppy trend regime increase uncertainty."
+  ],
   "supporting_news_ids": []
 }

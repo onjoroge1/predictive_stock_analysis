@@ -42,7 +42,8 @@ def train_symbol_models(symbol: str, config: Dict) -> bool:
     try:
         # Sync and load data
         interval = config['data']['interval'] 
-        api_key = os.getenv('TWELVE_DATA_API_KEY', 'demo')
+        from env_config import get_api_key
+        api_key = get_api_key('TWELVE_DATA_API_KEY')
         
         # Load cached data first
         df = load_cached_data(symbol, interval)

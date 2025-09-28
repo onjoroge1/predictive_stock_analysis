@@ -1,7 +1,7 @@
 {
   "symbol": "UBER",
-  "timestamp": "2025-09-25T16:10:39.332948+00:00",
-  "current_price": 97.8,
+  "timestamp": "2025-09-28T16:33:26.121809+00:00",
+  "current_price": 98.45,
   "interval": "1day",
   "horizons": [
     5,
@@ -10,83 +10,94 @@
   ],
   "predictions": {
     "h5": {
-      "probability_up": 0.37846672996787256,
-      "direction_pred": 0,
-      "confidence": 0.24306654006425488,
-      "expected_return": -0.006076663501606372,
-      "predicted_price": 97.20570230954289,
-      "band_p10": 100.2533942367913,
-      "band_p50": 133.99482659686606,
-      "band_p90": 194.35869340351505,
-      "band_width_norm": 0.9622218728703861,
+      "probability_up": 0.6145833333333334,
+      "direction_pred": 1,
+      "confidence": 0.13750000000000007,
+      "expected_return": 0.0013750000000000006,
+      "predicted_price": 98.58536874999999,
+      "band_p10": 92.63393884616953,
+      "band_p50": 98.58536874999999,
+      "band_p90": 111.2864985974836,
+      "band_width_norm": 0.18946226258318,
       "horizon_days": 5
     },
     "h10": {
-      "probability_up": 0.5216133193485833,
+      "probability_up": 0.5625,
       "direction_pred": 1,
-      "confidence": 0.0432266386971667,
-      "expected_return": 0.0010806659674291676,
-      "predicted_price": 97.90568913161457,
-      "band_p10": 109.25106481399996,
-      "band_p50": 148.97460062266657,
-      "band_p90": 205.18015572705917,
-      "band_width_norm": 0.9808700502357793,
+      "confidence": 0.07500000000000001,
+      "expected_return": 0.00075,
+      "predicted_price": 98.5238375,
+      "band_p10": 92.57612213237215,
+      "band_p50": 98.5238375,
+      "band_p90": 111.21704004137484,
+      "band_width_norm": 0.1893440112646287,
       "horizon_days": 10
     },
     "h20": {
-      "probability_up": 0.5578112744495505,
+      "probability_up": 0.6979166666666666,
       "direction_pred": 1,
-      "confidence": 0.11562254889910095,
-      "expected_return": 0.002890563722477524,
-      "predicted_price": 98.08269713205829,
-      "band_p10": 115.08226687042495,
-      "band_p50": 152.79433142074097,
-      "band_p90": 209.17768257886326,
-      "band_width_norm": 0.9621208150147067,
+      "confidence": 0.2375,
+      "expected_return": 0.0023749999999999995,
+      "predicted_price": 98.68381875,
+      "band_p10": 92.72644558824535,
+      "band_p50": 98.68381875,
+      "band_p90": 111.39763228725766,
+      "band_width_norm": 0.18965146469286245,
       "horizon_days": 20
     },
     "regime": {
-      "vol": "high",
-      "trend": "chop",
-      "r2": 0.2412369390848166
+      "vol": "med",
+      "trend": "up",
+      "r2": 0.6083390118818945
     },
-    "band_width_norm_h10": 0.9808700502357793
+    "band_width_norm_h10": 0.1893440112646287
   },
   "baselines": {
     "h5": {
-      "flat": 97.8,
-      "slope": 98.7834962406015,
+      "flat": 98.45,
+      "slope": 100.14022556390977,
       "flat_return": 0.0,
-      "slope_return": 0.010056198779156408
+      "slope_return": 0.017168365301267273
     },
     "h10": {
-      "flat": 97.8,
-      "slope": 99.76699248120298,
+      "flat": 98.45,
+      "slope": 101.83045112781952,
       "flat_return": 0.0,
-      "slope_return": 0.02011239755831267
+      "slope_return": 0.03433673060253441
     },
     "h20": {
-      "flat": 97.8,
-      "slope": 101.73398496240596,
+      "flat": 98.45,
+      "slope": 105.21090225563904,
       "flat_return": 0.0,
-      "slope_return": 0.04022479511662534
+      "slope_return": 0.06867346120506895
     }
   },
-  "metrics": null,
+  "metrics": {
+    "symbol": "UBER",
+    "interval": "1day",
+    "timestamp": "2025-09-28T16:33:26.112563+00:00",
+    "sample_count": 250,
+    "horizons": {}
+  },
   "trading_decision": {
     "decision": {
-      "decision": "NO-TRADE",
+      "decision": "PASS",
       "size": 0.0,
-      "stop_pct": 0.0,
-      "tp_pct": 0.0,
-      "final_score": null,
-      "reason": "low_prob p_up=0.522"
+      "reason": "insufficient_signal",
+      "confidence": 0.07500000000000001
     },
     "context": {
-      "llm": {}
-    },
-    "symbol": "UBER",
-    "asof": "2025-09-22"
+      "llm": {
+        "schema": "ai_trade.v1",
+        "action": "PASS",
+        "entry_price": 98.45,
+        "confidence": 0.07500000000000001,
+        "uncertainty": "MEDIUM",
+        "rationales": [
+          "Model prediction: 0.562 up probability"
+        ]
+      }
+    }
   },
   "data_freshness": "cached",
   "model_version": "v1",

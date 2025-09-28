@@ -148,21 +148,26 @@ class LGBMDirectionModel:
         
         logger.info(f"Calibrated probabilities for horizon {horizon} using {method}")
     
-    def predict_proba(self, X: pd.DataFrame, horizon: str) -> np.ndarray:
+    def predict_proba(self, X, horizon: str) -> np.ndarray:
         """Predict probabilities for given horizon."""
         
         if horizon not in self.models:
             logger.error(f"Model for horizon {horizon} not found")
             return np.array([])
         
-        # Prepare data
-        X_clean = X.fillna(X.mean())
-        if self.feature_names:
-            X_clean = X_clean[self.feature_names]
+        # Prepare data - handle both DataFrame and numpy array
+        if isinstance(X, pd.DataFrame):
+            X_clean = X.fillna(X.mean())
+            if self.feature_names:
+                X_clean = X_clean[self.feature_names]
+            X_values = X_clean.values
+        else:
+            # Already a numpy array (scaled)
+            X_values = X
         
         # Get model predictions
         raw_probs = self.models[horizon].predict(
-            X_clean.values, 
+            X_values, 
             num_iteration=self.models[horizon].best_iteration
         )
         
@@ -173,7 +178,7 @@ class LGBMDirectionModel:
         
         return raw_probs
     
-    def predict(self, X: pd.DataFrame, horizon: str, threshold: float = 0.5) -> np.ndarray:
+    def predict(self, X, horizon: str, threshold: float = 0.5) -> np.ndarray:
         """Predict binary classifications."""
         probs = self.predict_proba(X, horizon)
         return (probs > threshold).astype(int)
@@ -209,7 +214,7 @@ class LGBMDirectionModel:
         
         # Save calibrator if exists
         if horizon in self.calibrators:
-            calibrator_path = filepath.replace('.txt', '_calibrator.pkl')
+            calibrator_path = str(filepath).replace('.txt', '_calibrator.pkl')
             with open(calibrator_path, 'wb') as f:
                 pickle.dump(self.calibrators[horizon], f)
         
@@ -218,7 +223,7 @@ class LGBMDirectionModel:
             'feature_names': self.feature_names,
             'config': self.config
         }
-        metadata_path = filepath.replace('.txt', '_metadata.pkl')
+        metadata_path = str(filepath).replace('.txt', '_metadata.pkl')
         with open(metadata_path, 'wb') as f:
             pickle.dump(metadata, f)
         
@@ -233,13 +238,13 @@ class LGBMDirectionModel:
             self.models[horizon] = model
             
             # Load calibrator if exists
-            calibrator_path = filepath.replace('.txt', '_calibrator.pkl')
+            calibrator_path = str(filepath).replace('.txt', '_calibrator.pkl')
             if os.path.exists(calibrator_path):
                 with open(calibrator_path, 'rb') as f:
                     self.calibrators[horizon] = pickle.load(f)
             
             # Load metadata
-            metadata_path = filepath.replace('.txt', '_metadata.pkl')
+            metadata_path = str(filepath).replace('.txt', '_metadata.pkl')
             if os.path.exists(metadata_path):
                 with open(metadata_path, 'rb') as f:
                     metadata = pickle.load(f)

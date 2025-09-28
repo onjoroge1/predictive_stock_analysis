@@ -1,0 +1,2 @@
+# Additional requirements for daily data refresh automation
+schedule>=1.2.0

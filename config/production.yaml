@@ -1,0 +1,94 @@
+# Production configuration for StockPredictor
+# Environment: Production
+# Version: 1.0.0
+
+# Model configuration
+model:
+  lgbm:
+    objective: "binary"
+    metric: "auc"
+    boosting_type: "gbdt"
+    num_leaves: 31
+    learning_rate: 0.05
+    feature_fraction: 0.9
+    bagging_fraction: 0.8
+    bagging_freq: 5
+    verbose: -1
+    random_state: 42
+
+# Data configuration
+data:
+  interval: "1day"
+  history_days: 365
+  tz: "US/Eastern"
+  min_bars: 100
+  max_bars: 2000
+
+# Labels configuration
+labels:
+  horizons: [5, 10, 20]
+  min_samples: 50
+
+# Trading policy configuration
+policy:
+  # Confidence thresholds
+  confidence_min: 0.35
+  confidence_min_low_vol: 0.30
+  
+  # Probability thresholds
+  prob_up_buy: 0.62
+  prob_up_sell: 0.38
+  prob_up_buy_low_vol: 0.58
+  
+  # Risk management
+  max_position_size: 0.10  # 10% of portfolio
+  max_daily_risk: 0.05     # 5% daily risk budget
+  stop_loss_atr_mult: 1.2  # Stop loss at 1.2x ATR
+  take_profit_conservative: "ret_p50"
+  take_profit_aggressive: "ret_p90"
+  
+  # Data quality gates
+  max_data_freshness_days: 1
+  max_band_width_atr: 1.8
+  
+  # News veto
+  enable_news_veto: true
+  news_negative_keywords: ["earnings miss", "guidance cut", "layoffs", "bankruptcy"]
+
+# API configuration
+api:
+  twelve_data:
+    base_url: "https://api.twelvedata.com"
+    timeout: 30
+    retry_attempts: 3
+    retry_delay: 1
+  
+  alpha_vantage:
+    base_url: "https://www.alphavantage.co/query"
+    timeout: 30
+    retry_attempts: 3
+    retry_delay: 1
+
+# Monitoring configuration
+monitoring:
+  # Metrics thresholds
+  min_conformal_coverage: 0.70
+  min_auc_threshold: 0.55
+  max_latency_ms: 5000
+  
+  # Alerting
+  alert_email: "alerts@yourcompany.com"
+  alert_slack_webhook: "https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK"
+  
+  # Data retention
+  prediction_history_days: 90
+  model_artifact_retention_days: 30
+
+# Environment fingerprint
+env_fingerprint:
+  python_version: "3.11.x"
+  requirements_file: "requirements-locked.txt"
+  feature_set_id: "v3.0-std28"
+  model_version: "1.0.0"
+  git_commit: "TBD"
+  deployment_date: "2025-01-27"
